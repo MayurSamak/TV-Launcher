@@ -15,7 +15,7 @@ Built by [Mayur Samak](https://github.com/MayurSamak) · Package `com.mytvhome` 
 
 ---
 
-![Latest build](docs/screenshot-01.jpg)
+![Latest build](docs/build-21.jpg)
 
 *Latest build*
 
@@ -94,63 +94,25 @@ After that, power-on and the Home button open this launcher every time.
 
 ## Screenshots
 
-![Latest build](docs/screenshot-01.jpg)
+![Fourth build](docs/build-04.jpg)
 
-*Latest build*
+**Fourth build** — 20 themes + top 4 icons: Monitor · Input · Wallpaper · Settings. Theme: Pinkblossom · Wallpaper: wallpaper-17.
 
-![All wallpapers](docs/all-wallpapers.jpg)
+![Fifth build](docs/build-05.jpg)
 
-![](docs/screenshot-02.jpg)
+**Fifth build** — Jarvis orb fixed blue, slim-frame home layout. Theme: Ocean · Wallpaper: wallpaper-26.
 
-![](docs/screenshot-03.jpg)
+![Tenth build](docs/build-10.jpg)
 
-![](docs/screenshot-04.jpg)
+**Tenth build** — Bigger LIVE side note, HOME only, bold time, named top icons. Theme: Midnight · Wallpaper: wallpaper-31.
 
-![](docs/screenshot-05.jpg)
+![Eleventh build](docs/build-11.jpg)
 
-![](docs/screenshot-06.jpg)
+**Eleventh build** — Separate top icons, real Home Now/Today, Set as default launcher. Theme: Aurora · Wallpaper: wallpaper-32.
 
-![](docs/screenshot-07.jpg)
+![Latest build](docs/build-21.jpg)
 
-![](docs/screenshot-08.jpg)
-
-![](docs/screenshot-09.jpg)
-
-![](docs/screenshot-10.jpg)
-
-![](docs/screenshot-11.jpg)
-
-![](docs/screenshot-12.jpg)
-
-![](docs/screenshot-13.jpg)
-
-![](docs/screenshot-14.jpg)
-
-![](docs/screenshot-15.jpg)
-
-![](docs/screenshot-16.jpg)
-
-![](docs/screenshot-17.jpg)
-
-![](docs/screenshot-18.jpg)
-
-![](docs/screenshot-19.jpg)
-
-![](docs/screenshot-20.jpg)
-
-![](docs/screenshot-21.jpg)
-
-![](docs/screenshot-22.jpg)
-
-![](docs/screenshot-23.jpg)
-
-![](docs/screenshot-24.jpg)
-
-![](docs/screenshot-25.jpg)
-
-![First build](docs/screenshot-26.jpg)
-
-*First build*
+**Latest build** — White icons, themed titles, no underline, Jarvis photo orb, aligned top icons, more vertical space, QR/PIN remote. Theme: Redblood · Wallpaper: wallpaper-37 Iron Man Red.
 
 ## Jarvis Voice Commands
 

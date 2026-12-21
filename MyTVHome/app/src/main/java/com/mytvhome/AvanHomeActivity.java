@@ -1244,6 +1244,11 @@ public class AvanHomeActivity extends Activity {
                     ? "Calendar allowed — Today is real now."
                     : "Calendar not allowed — Today shows weather only.");
             show("Home");
+        } else if (req == REQ_MIC) {
+            if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED)
+                startListening();
+            else
+                fallbackToChips("Microphone permission denied — type or tap a command:");
         }
     }
 
@@ -1802,7 +1807,7 @@ public class AvanHomeActivity extends Activity {
         Button b = new Button(this);
         b.setText(label); b.setTextSize(16); b.setTextColor(ink());
         b.setAllCaps(false);
-        GradientDrawable normal = glass(16);
+        Drawable normal = glass(16);
         GradientDrawable focused = new GradientDrawable();
         focused.setColor(0xFFF2F7FA); focused.setCornerRadius(dp(16));
         focused.setStroke(dp(3), 0xFF33E0FF);
@@ -2157,16 +2162,6 @@ public class AvanHomeActivity extends Activity {
             stopListeningUi();
             fallbackToChips("Voice could not start — type or tap a command:");
         }
-    }
-
-    @Override public void onRequestPermissionsResult(int requestCode,
-            String[] permissions, int[] grantResults) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode != REQ_MIC) return;
-        if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED)
-            startListening();
-        else
-            fallbackToChips("Microphone permission denied — type or tap a command:");
     }
 
     private void stopListeningUi() {
