@@ -84,12 +84,12 @@ public class ThemeFxView extends View {
                 float m = Math.min(w, h) * 0.035f, L = Math.min(w, h) * 0.11f;
                 p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(Math.max(2f, h * 0.0035f));
                 p.setColor(withAlpha(theme.accent, 170));
-                cv.drawLine(m, m + L, m, m); cv.drawLine(m, m, m + L, m);
-                cv.drawLine(w - m - L, h - m, w - m, h - m);
-                cv.drawLine(w - m, h - m - L, w - m, h - m);
+                cv.drawLine(m, m + L, m, m, p); cv.drawLine(m, m, m + L, m, p);
+                cv.drawLine(w - m - L, h - m, w - m, h - m, p);
+                cv.drawLine(w - m, h - m - L, w - m, h - m, p);
                 p.setColor(withAlpha(theme.accent2, 170));
-                cv.drawLine(w - m - L, m, w - m, m); cv.drawLine(w - m, m, w - m, m + L);
-                cv.drawLine(m, h - m - L, m, h - m); cv.drawLine(m, h - m, m + L, h - m);
+                cv.drawLine(w - m - L, m, w - m, m, p); cv.drawLine(w - m, m, w - m, m + L, p);
+                cv.drawLine(m, h - m - L, m, h - m, p); cv.drawLine(m, h - m, m + L, h - m, p);
                 p.setStyle(Paint.Style.FILL);
                 halo(cv, w * 0.06f, h * 0.04f, w * 0.30f, theme.accent, 30);
                 halo(cv, w * 0.96f, h * 0.96f, w * 0.30f, theme.accent2, 30);
