@@ -1,23 +1,46 @@
 name: Build APK
+
 on:
   push:
+    branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+
       - uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: '8.4'
+
       - name: Build debug APK
         working-directory: MyTVHome
         run: gradle assembleDebug --no-daemon
+
+      - name: Rename APK
+        run: cp MyTVHome/app/build/outputs/apk/debug/app-debug.apk TV-Launcher.apk
+
       - uses: actions/upload-artifact@v4
         with:
           name: MyTVHome-apk
-          path: MyTVHome/app/build/outputs/apk/debug/*.apk
+          path: TV-Launcher.apk
+
+      - name: Create GitHub Release with APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-${{ github.run_number }}-${{ github.run_attempt }}"
+          gh release create "$TAG" TV-Launcher.apk \
+            --title "TV Launcher Build ${{ github.run_number }}" \
+            --notes "Auto-built APK from commit ${{ github.sha }}. Download TV-Launcher.apk and install on TV." \
+            --latest
