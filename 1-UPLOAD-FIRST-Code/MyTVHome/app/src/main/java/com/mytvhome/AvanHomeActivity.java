@@ -1,0 +1,2614 @@
+package com.mytvhome;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.ActivityManager;
+import android.app.role.RoleManager;
+import android.database.Cursor;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.wifi.WifiInfo;
+import android.net.wifi.WifiManager;
+import android.os.Environment;
+import android.os.StatFs;
+import android.os.SystemClock;
+import android.provider.CalendarContract;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.StateListDrawable;
+import android.media.MediaPlayer;
+import android.media.tv.TvContract;
+import android.media.tv.TvInputInfo;
+import android.media.tv.TvInputManager;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextClock;
+import android.widget.TextView;
+import android.widget.VideoView;
+
+import com.mytvhome.wallpaper.WallpaperCarousel;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * Avan-TV-style home screen for MyTVHome.
+ * Built here: colour-burst opening, weather-loop background (canvas loop,
+ * or real MP4 from /sdcard/MyTVHome/weather/<condition>.mp4 when present),
+ * who's-home greeting, guest mode + PIN, Lights/Music/Cricket/News screens
+ * (sample data until a home server is configured), Ask Jarvis panel,
+ * D-pad focus everywhere, settings.
+ * Planned (needs home server, see SERVER-CONTRACT.md): real Hue/Home
+ * Assistant control, presence from phones, live cricket/news feeds.
+ * Assistant: English/Hindi/Hinglish voice or text with one shared
+ * memory, editable memory screen, morning brief, day panel, 30-minute
+ * house checks (silent unless it matters), approval gate for big
+ * actions (phone yes), gesture placeholder, self-build queue.
+ * Side note on Home, set from the companion control website
+ * (assets/control.html, served by ControlServer on the LAN) or the
+ * home server. Safety: no house keys on the TV — only a revocable TV
+ * key for the server; locks/alarm/spending/sending never run from TV.
+ */
+public class AvanHomeActivity extends Activity {
+    private HomeStore store;
+    private AssistantStore assistant;
+    private ControlServer controlServer;
+    private LinearLayout sideNotePanel;
+    private boolean memoryZoom;
+    private WeatherLoopView weatherBg;
+    private VideoView videoBg;
+    private ColourBurstView burst;
+    private WallpaperCarousel wallpaper;
+    private TextView greeting, weatherLine, statusLine, whoLine, dateLine;
+    private LinearLayout panel, navRow, homeLayout, todayPanel, homeNowPanel, suggestCol;
+    private LinearLayout utilityBar; // 4 neutral circular icons, top-right (no theme)
+    private View themeFx; // theme light overlay: HOME ONLY (MAYUR 2026-12-21)
+    private LinearLayout appsDock, appsDockRow; // bottom brand apps: separate tiles, NO combined dock/tab background (MAYUR 2026-12-21)
+    private final java.util.List<Button> navButtons = new ArrayList<>();
+    private final java.util.List<String> navNames = new ArrayList<>();
+    private Theme theme = Theme.ALL[0];
+    private View overlayDim;
+    private static boolean skipBurstOnce;
+    private static final java.util.Map<String,Boolean> lightState = new java.util.HashMap<>();
+    // Jarvis identity is fixed: blue orb, NO border/frame around the
+    // Jarvis section in any theme (MAYUR, 2026-12-20).
+    private static final int JARVIS_BLUE = 0xFF5FD4FF;
+    private static final int JARVIS_BLUE_DEEP = 0xFF0B6FA8;
+    private boolean onHome() { return "Home".equals(screen); }
+    /** Theme light overlay applies to HOME only — Settings and every
+     *  inner screen stay neutral default (MAYUR 2026-12-21). */
+    private int accent() { return onHome() ? theme.accent : 0xFFFFFFFF; }
+    private static int withAlpha(int argb, int a) {
+        return (argb & 0x00FFFFFF) | (a << 24);
+    }
+    private int ink() { return onHome() && theme.light ? 0xFF14202A : Color.WHITE; }
+    private ScrollView scrollPanel;
+    private volatile boolean guest;
+    private int pinTries;
+    private long pinLockUntil;
+    private volatile String screen = "Home";
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private String tempText = "--°C", condText = "Loading weather…";
+    private OrbView orb;
+    private SpeechRecognizer recognizer;
+    private TextToSpeech tts;
+    private boolean ttsReady, listening;
+    private static final int REQ_MIC = 42;
+    private static final int REQ_CALENDAR = 43;
+    private static final int REQ_HOME_ROLE = 44;
+    private String weatherDetail = "Open-Meteo \u00B7 Sirsi";
+
+    private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
+
+    /** Production glass box — SAME neutral dark glass in every theme
+     *  (near-black translucent, white hairline, soft top highlight).
+     *  Theme shows only as a whisper of accent on the edge + shape;
+     *  never a colour wash over the box or wallpaper. Glass/Frost
+     *  themes get paler, clearer frosted fill. LayerDrawable:
+     *  accent glow halo (outer, faint) + neutral fill + top light. */
+    private Drawable glass(int r) {
+        boolean themed = onHome();
+        int rad = themed ? Math.min(r + 4, Math.min(theme.radius, 24)) : Math.min(r + 4, 20);
+        boolean frost = themed && theme.effect == Theme.FROST && !theme.light;
+        int[] fill = themed && theme.light
+                ? new int[]{0xD9F4F6F8, 0xC7E9EDF1}
+                : frost ? new int[]{0x24FFFFFF, 0x1610141C, 0x1A0C0F16}
+                        : new int[]{0x6610131A, 0x520B0E14, 0x5C090C11};
+        GradientDrawable body = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR, fill);
+        body.setCornerRadius(dp(rad));
+        body.setStroke(dp(1), themed && theme.light ? 0x2E000000
+                : frost ? 0x47FFFFFF : 0x24FFFFFF); // white hairline
+        GradientDrawable glow = new GradientDrawable();
+        glow.setCornerRadius(dp(rad + 2));
+        glow.setColor(0x00000000);
+        glow.setStroke(dp(2), themed ? withAlpha(theme.accent, theme.light ? 34 : 20) : 0x14FFFFFF);
+        GradientDrawable topLight = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{themed && theme.light ? 0x33FFFFFF : 0x1FFFFFFF, 0x00FFFFFF});
+        topLight.setCornerRadius(dp(rad));
+        LayerDrawable layers = new LayerDrawable(
+                new Drawable[]{glow, body, topLight});
+        layers.setLayerInset(1, dp(2), dp(2), dp(2), dp(2));
+        layers.setLayerInset(2, dp(3), dp(3), dp(3), dp(3));
+        return layers;
+    }
+    private Drawable focusBg(Drawable normal, int r) {
+        GradientDrawable f = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{onHome() && theme.light ? 0xE6FFFFFF : 0xB30C0F16,
+                        onHome() ? withAlpha(theme.accent, 34) : 0x33FFFFFF});
+        f.setCornerRadius(dp(onHome() ? Math.min(r + 6, theme.radius) : r + 6));
+        f.setStroke(dp(1), onHome() ? withAlpha(theme.accent, 190) : 0xCCFFFFFF); // accent ring Home only; neutral white inside
+        StateListDrawable s = new StateListDrawable();
+        s.addState(new int[]{android.R.attr.state_focused}, f);
+        s.addState(new int[]{}, normal);
+        return s;
+    }
+    private TextView text(String s, int sp, int color) {
+        TextView t = new TextView(this);
+        t.setText(s); t.setTextSize(sp);
+        t.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        t.setLineSpacing(0, 1.12f); t.setIncludeFontPadding(false);
+        t.setTextColor(onHome() && theme.light && (color == Color.WHITE || color == 0xDDFFFFFF
+                || color == 0xBBFFFFFF || color == 0xEEFFFFFF || color == 0xCCFFFFFF)
+                ? ink() : color);
+        return t;
+    }
+    private Button button(String label, View.OnClickListener click) {
+        Button b = new Button(this);
+        b.setText(label); b.setTextSize(15); b.setTextColor(ink());
+        b.setAllCaps(false); b.setBackground(focusBg(glass(22), 22));
+        b.setPadding(dp(16), dp(8), dp(16), dp(8));
+        b.setFocusable(true);
+        b.setOnFocusChangeListener((v, f) ->
+                v.animate().scaleX(f ? 1.04f : 1f).scaleY(f ? 1.04f : 1f).setDuration(160).start());
+        b.setOnClickListener(click);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.setMargins(dp(4), dp(3), dp(4), dp(3));
+        b.setLayoutParams(lp);
+        return b;
+    }
+    /** Default WHITE light overlay for top + bottom bars in every
+     *  theme (MAYUR 2026-12-21): white translucent glass, no theme
+     *  colour, wallpaper still shows through. */
+    private Drawable slimGlass(int r) {
+        GradientDrawable g = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{0x59FFFFFF, 0x38FFFFFF});
+        g.setCornerRadius(dp(r));
+        g.setStroke(dp(1), 0x66FFFFFF);
+        return g;
+    }
+    /** Black highlight pill behind a top-icon name label. */
+    private Drawable blackPill() {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0xD9000000); g.setCornerRadius(dp(10));
+        g.setStroke(dp(1), 0x40FFFFFF);
+        return g;
+    }
+    /** Top-right icon: crisp vector TopIconView, 52dp circle, same
+     *  stroke/optical centre for all 4 (production grade). Neutral
+     *  white in every theme — theme is NOT applied at the top. */
+    private TopIconView utilityButton(int type, String desc, View.OnClickListener click) {
+        TopIconView b = new TopIconView(this, type);
+        b.setContentDescription(desc);
+        b.setOnFocusChangeListener((v, f) -> {
+            v.invalidate();
+            v.animate().scaleX(f ? 1.07f : 1f).scaleY(f ? 1.07f : 1f).setDuration(150).start();
+        });
+        b.setOnClickListener(click);
+        b.setLayoutParams(new LinearLayout.LayoutParams(dp(52), dp(52)));
+        return b;
+    }
+    /** Icon + its name BELOW it, name on a black highlight pill.
+     *  Fixed 76dp column for every item so all 4 align exactly. */
+    private LinearLayout utilityItem(int type, String name, View.OnClickListener click) {
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        col.setLayoutParams(new LinearLayout.LayoutParams(dp(76), -2));
+        col.addView(utilityButton(type, name, click));
+        TextView label = new TextView(this);
+        label.setText(name); label.setTextSize(11); label.setTextColor(Color.WHITE);
+        label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        label.setGravity(Gravity.CENTER);
+        label.setSingleLine(true);
+        label.setBackground(blackPill()); // black highlight behind the name
+        label.setPadding(dp(9), dp(2), dp(9), dp(3));
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-2, -2);
+        llp.setMargins(0, dp(5), 0, 0);
+        col.addView(label, llp);
+        return col;
+    }
+    private LinearLayout buildUtilityBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.TOP);
+        // 4 icons fully SEPARATE: no combined tab/box behind them.
+        bar.setBackground(null);
+        bar.setPadding(0, 0, 0, 0);
+        bar.setContentDescription("Monitor, input, wallpaper and settings");
+        bar.addView(utilityItem(TopIconView.MONITOR, "Monitor", v -> show("Display")));
+        bar.addView(utilityItem(TopIconView.INPUT, "Input", v -> show("Input")));
+        bar.addView(utilityItem(TopIconView.WALLPAPER, "Wallpaper", v -> show("Wallpaper")));
+        bar.addView(utilityItem(TopIconView.SETTINGS, "Settings",
+                v -> { if (guest) { show("Guest"); status("Settings is not available in guest mode."); }
+                       else show("Settings"); }));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.setMargins(dp(16), 0, 0, 0);
+        bar.setLayoutParams(lp);
+        return bar;
+    }
+    private LinearLayout card(String title) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(glass(14)); // neutral glass, no Jarvis border
+        c.setPadding(dp(22), dp(18), dp(22), dp(18));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, dp(5), 0, dp(5));
+        c.setLayoutParams(lp);
+        TextView h = text(title, 19, Color.WHITE);
+        h.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        c.addView(h);
+        panel.addView(c);
+        return c;
+    }
+    private void line(LinearLayout c, String s) {
+        TextView t = text(s, 16, 0xDDFFFFFF);
+        t.setPadding(0, dp(5), 0, 0);
+        c.addView(t);
+    }
+    private LinearLayout rowOf(LinearLayout parent) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        parent.addView(r);
+        return r;
+    }
+
+
+    private LinearLayout sidePanel(String title) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(glass(14));
+        c.setPadding(dp(22), dp(18), dp(22), dp(14));
+        TextView h = text(title, 11, accent());
+        h.setLetterSpacing(0.32f);
+        h.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        h.setPadding(0, 0, 0, dp(6));
+        c.addView(h);
+        return c;
+    }
+    private void infoRow(LinearLayout parent, String icon, String title, String sub) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(0, dp(8), 0, dp(8));
+        TextView ic = text(icon, 16, accent());
+        ic.setGravity(Gravity.CENTER); ic.setBackground(glass(12));
+        r.addView(ic, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(12), 0, 0, 0);
+        TextView rt = text(title, 16, Color.WHITE); rt.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL)); col.addView(rt);
+        if (sub != null && !sub.isEmpty()) col.addView(text(sub, 13, 0xA6FFFFFF));
+        r.addView(col);
+        parent.addView(r);
+    }
+
+    private ImageView wallpaperView() {
+        ImageView v = new ImageView(this);
+        v.setScaleType(ImageView.ScaleType.CENTER_CROP); // neat fit
+        v.setAdjustViewBounds(false);
+        v.setCropToPadding(false);
+        v.setPadding(0, 0, 0, 0);
+        return v;
+    }
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        store = new HomeStore(this);
+        theme = Theme.byName(store.themeName());
+        assistant = new AssistantStore(this);
+        guest = store.nobodyHome();
+
+        FrameLayout root = new FrameLayout(this);
+        root.setFitsSystemWindows(false); // wallpaper edge-to-edge, no bars
+        root.setPadding(0, 0, 0, 0);
+        weatherBg = new WeatherLoopView(this);
+        root.addView(weatherBg, new FrameLayout.LayoutParams(-1, -1));
+        videoBg = new VideoView(this);
+        videoBg.setVisibility(View.GONE);
+        root.addView(videoBg, new FrameLayout.LayoutParams(-1, -1));
+        // Wallpaper NEAT FIT (MAYUR 2026-12-21): full home screen,
+        // centre-crop only — fills every edge, keeps 16:9 shape,
+        // NO stretch, NO black bars, NO padding. 8K/4K sources are
+        // 16:9 so on a 16:9 TV nothing is cropped at all.
+        ImageView wallFront = wallpaperView();
+        root.addView(wallFront, new FrameLayout.LayoutParams(-1, -1));
+        ImageView wallBack = wallpaperView();
+        root.addView(wallBack, new FrameLayout.LayoutParams(-1, -1));
+        wallpaper = new WallpaperCarousel(this, wallFront, wallBack);
+        wallpaper.start();
+        // Neutral readability scrim ONLY — black, no theme tint, so the
+        // wallpaper stays itself. Darker at edges/bottom for text,
+        // light in the centre. Theme character comes from ThemeFxView.
+        View scrim = new View(this);
+        GradientDrawable scrimBg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{0x33000000, 0x14000000, 0x08000000,
+                        0x12000000, 0x38000000});
+        scrim.setBackground(scrimBg);
+        root.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
+        // Signature theme effect: Aura halo / Glass frost sheen /
+        // Redblood vignette / petals / neon brackets (low alpha).
+        themeFx = new ThemeFxView(this, theme);
+        root.addView(themeFx, new FrameLayout.LayoutParams(-1, -1));
+        overlayDim = new View(this);
+        overlayDim.setBackgroundColor(0x99050810);
+        overlayDim.setVisibility(View.GONE);
+        root.addView(overlayDim, new FrameLayout.LayoutParams(-1, -1));
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        // Top time/icons stay, but NEUTRAL: no bar box, no theme colour
+        // applied there (MAYUR 2026-12-20). Plain refined type over the
+        // wallpaper; theme lives in panels/dock/focus below.
+        content.setPadding(dp(48), dp(26), dp(48), dp(22));
+        LinearLayout topRow = new LinearLayout(this);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout topLeft = new LinearLayout(this);
+        topLeft.setOrientation(LinearLayout.VERTICAL);
+        dateLine = text("", 15, 0xEEFFFFFF);
+        dateLine.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        dateLine.setShadowLayer(8, 0, 1, 0x80000000);
+        topLeft.addView(dateLine);
+        weatherLine = text("", 13, 0xB3FFFFFF);
+        weatherLine.setPadding(0, dp(3), 0, 0);
+        weatherLine.setShadowLayer(8, 0, 1, 0x80000000);
+        topLeft.addView(weatherLine);
+        topRow.addView(topLeft, new LinearLayout.LayoutParams(0, -2, 1f));
+        whoLine = text("", 13, 0xD9FFFFFF);
+        whoLine.setShadowLayer(8, 0, 1, 0x80000000);
+        topRow.addView(whoLine);
+        TextView bell = text("  ● 3", 13, 0xFFFFC46B);
+        topRow.addView(bell);
+        TextClock clock = new TextClock(this);
+        clock.setFormat12Hour("h:mm"); clock.setFormat24Hour("HH:mm");
+        clock.setTextSize(38); clock.setTextColor(Color.WHITE);
+        clock.setTypeface(Typeface.create("sans-serif", Typeface.BOLD)); // Time Bold
+        clock.setIncludeFontPadding(false);
+        clock.setPadding(dp(20), 0, dp(6), 0);
+        clock.setShadowLayer(10, 0, 1, 0x80000000);
+        topRow.addView(clock);
+        utilityBar = buildUtilityBar();
+        topRow.addView(utilityBar);
+        LinearLayout.LayoutParams topLp = new LinearLayout.LayoutParams(-1, -2);
+        topLp.setMargins(0, 0, 0, dp(18));
+        content.addView(topRow, topLp);
+
+        // Home overlay: Today (left) | orb+greeting+suggestions | Home Now (right)
+        homeLayout = new LinearLayout(this);
+        homeLayout.setOrientation(LinearLayout.HORIZONTAL);
+        homeLayout.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout leftCol = new LinearLayout(this);
+        leftCol.setOrientation(LinearLayout.VERTICAL);
+        todayPanel = sidePanel("TODAY");
+        leftCol.addView(todayPanel, new LinearLayout.LayoutParams(dp(372), -2));
+        sideNotePanel = sidePanel("SIDE NOTE");
+        sideNotePanel.setMinimumHeight(dp(210)); // live note: more space (MAYUR 2026-12-21)
+        sideNotePanel.setPadding(dp(24), dp(20), dp(24), dp(20));
+        LinearLayout.LayoutParams noteLp = new LinearLayout.LayoutParams(dp(372), -2);
+        noteLp.setMargins(0, dp(12), 0, 0);
+        leftCol.addView(sideNotePanel, noteLp);
+        homeLayout.addView(leftCol, new LinearLayout.LayoutParams(dp(372), -2));
+        LinearLayout centre = new LinearLayout(this);
+        centre.setOrientation(LinearLayout.VERTICAL);
+        centre.setGravity(Gravity.CENTER_HORIZONTAL);
+        // Jarvis section: NO border, NO frame, NO box — orb + text float
+        // directly on the wallpaper in every theme.
+        centre.setPadding(dp(28), dp(18), dp(28), dp(18));
+        LinearLayout.LayoutParams centreLp = new LinearLayout.LayoutParams(0, -2, 1f);
+        centreLp.setMargins(dp(22), 0, dp(22), 0);
+        orb = new OrbView(this);
+        orb.setThemeColors(JARVIS_BLUE, JARVIS_BLUE_DEEP); // always default blue
+        orb.setFocusable(true);
+        orb.setClickable(true);
+        orb.setContentDescription("Jarvis orb — press OK and speak");
+        orb.setOnClickListener(v -> startListening());
+        orb.setOnFocusChangeListener((v, f) -> v.invalidate());
+        centre.addView(orb, new LinearLayout.LayoutParams(dp(132), dp(132)));
+        greeting = text("", 44, Color.WHITE);
+        greeting.setGravity(Gravity.CENTER);
+        greeting.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        greeting.setLetterSpacing(0.22f);
+        greeting.setPadding(0, dp(14), 0, 0);
+        greeting.setShadowLayer(16, 0, 2, 0x99000000);
+        centre.addView(greeting);
+        TextView sugHead = text("JARVIS SUGGESTS", 11, JARVIS_BLUE);
+        sugHead.setGravity(Gravity.CENTER); sugHead.setLetterSpacing(0.34f);
+        sugHead.setPadding(0, dp(14), 0, dp(8));
+        centre.addView(sugHead);
+        suggestCol = new LinearLayout(this);
+        suggestCol.setOrientation(LinearLayout.VERTICAL);
+        suggestCol.setGravity(Gravity.CENTER_HORIZONTAL);
+        centre.addView(suggestCol);
+        homeLayout.addView(centre, centreLp);
+        homeNowPanel = sidePanel("HOME NOW");
+        homeLayout.addView(homeNowPanel, new LinearLayout.LayoutParams(dp(328), -2));
+        LinearLayout.LayoutParams homeLp = new LinearLayout.LayoutParams(-1, 0, 1f);
+        homeLp.setMargins(0, 0, 0, dp(14));
+        content.addView(homeLayout, homeLp);
+
+        scrollPanel = new ScrollView(this);
+        scrollPanel.setVerticalScrollBarEnabled(false);
+        panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(36), dp(6), dp(36), dp(6));
+        scrollPanel.addView(panel);
+        scrollPanel.setVisibility(View.GONE);
+        content.addView(scrollPanel, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        statusLine = text("", 13, Color.WHITE);
+        statusLine.setPadding(dp(4), 0, 0, dp(6));
+        content.addView(statusLine);
+
+        // Bottom side: brand apps row/dock above the nav dock
+        // (MAYUR 2026-12-21). Home only; layout above unchanged.
+        appsDockRow = new LinearLayout(this);
+        appsDockRow.setOrientation(LinearLayout.HORIZONTAL);
+        appsDockRow.setGravity(Gravity.CENTER);
+        HorizontalScrollView appsScroll = new HorizontalScrollView(this);
+        appsScroll.setHorizontalScrollBarEnabled(false);
+        appsDock = new LinearLayout(this);
+        appsDock.setOrientation(LinearLayout.HORIZONTAL);
+        appsDock.setGravity(Gravity.CENTER);
+        appsDock.setPadding(dp(6), dp(6), dp(6), dp(6));
+        appsDock.setBackground(null); // SEPARATE tiles only — no combined tab/dock box behind apps (MAYUR 2026-12-21)
+        appsScroll.addView(appsDock);
+        appsDockRow.addView(appsScroll, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams appsLp = new LinearLayout.LayoutParams(-1, -2);
+        appsLp.setMargins(0, 0, 0, dp(8));
+        content.addView(appsDockRow, appsLp);
+
+        // Bottom: floating centred glass nav dock only (time/icons are
+        // at the top, neutral). Production-website footer vibe.
+        LinearLayout dockRow = new LinearLayout(this);
+        dockRow.setOrientation(LinearLayout.HORIZONTAL);
+        dockRow.setGravity(Gravity.CENTER);
+        HorizontalScrollView navScroll = new HorizontalScrollView(this);
+        navScroll.setHorizontalScrollBarEnabled(false);
+        navRow = new LinearLayout(this);
+        navRow.setBackground(null); // separate pills, NO combined tab (MAYUR 2026-12-21)
+        navRow.setPadding(dp(4), dp(4), dp(4), dp(4));
+        navScroll.addView(navRow);
+        dockRow.addView(navScroll, new LinearLayout.LayoutParams(-2, -2));
+        content.addView(dockRow);
+        root.addView(content, new FrameLayout.LayoutParams(-1, -1));
+
+        burst = new ColourBurstView(this);
+        burst.setOnClickListener(v -> burst.skip());
+        root.addView(burst, new FrameLayout.LayoutParams(-1, -1));
+
+        setContentView(root);
+        tts = new TextToSpeech(this, status -> {
+            if (status == TextToSpeech.SUCCESS) {
+                int r = tts.setLanguage(new Locale("en", "IN"));
+                if (r == TextToSpeech.LANG_MISSING_DATA
+                        || r == TextToSpeech.LANG_NOT_SUPPORTED)
+                    tts.setLanguage(Locale.ENGLISH);
+                ttsReady = true;
+            }
+        });
+        buildNav();
+        show("Home");
+        fetchWeather();
+        startControlServer();
+        scheduleAssistantChecks();
+        if (skipBurstOnce) { skipBurstOnce = false; burst.skip(); }
+        handler.postDelayed(() -> { if (burst != null) burst.skip(); }, 2000);
+    }
+
+    @Override protected void onDestroy() {
+        handler.removeCallbacks(assistantTick);
+        if (controlServer != null) controlServer.stop();
+        if (wallpaper != null) wallpaper.stop();
+        stopListening();
+        if (recognizer != null) { recognizer.destroy(); recognizer = null; }
+        if (tts != null) { tts.stop(); tts.shutdown(); tts = null; }
+        super.onDestroy();
+    }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        if (burst != null && burst.getVisibility() == View.VISIBLE
+                && e.getAction() == KeyEvent.ACTION_DOWN) burst.skip();
+        return super.dispatchKeyEvent(e);
+    }
+
+    private int onAccentText() {
+        int a = theme.accent;
+        double lum = (0.299 * Color.red(a) + 0.587 * Color.green(a)
+                + 0.114 * Color.blue(a)) / 255.0;
+        return lum > 0.55 ? 0xFF111418 : Color.WHITE;
+    }
+    /** Selected bottom tab (Home / Jarvis / any screen) is filled
+     *  with the SELECTED THEME accent->accent2 gradient, so changing
+     *  theme recolours the Home/Jarvis tab (MAYUR 2026-12-21).
+     *  Unselected tabs stay transparent glass; focus gets accent ring. */
+    private void refreshNavSelection() {
+        for (int i = 0; i < navButtons.size(); i++) {
+            Button b = navButtons.get(i);
+            boolean selected = navNames.get(i).equals(screen)
+                    || (screen.equals("Apps") && navNames.get(i).equals("Media Wall"));
+            GradientDrawable sel = new GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    new int[]{theme.accent, theme.accent2});
+            sel.setCornerRadius(dp(22));
+            sel.setStroke(dp(1), 0x66FFFFFF);
+            GradientDrawable selF = new GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    new int[]{theme.accent, theme.accent2});
+            selF.setCornerRadius(dp(22));
+            selF.setStroke(dp(3), Color.WHITE);
+            GradientDrawable un = new GradientDrawable();
+            un.setColor(0x4D0B0F16); un.setCornerRadius(dp(22));
+            un.setStroke(dp(1), 0x40FFFFFF); // each bottom icon its own pill
+            GradientDrawable unF = new GradientDrawable();
+            unF.setColor(withAlpha(theme.accent, 46)); unF.setCornerRadius(dp(22));
+            unF.setStroke(dp(2), theme.accent);
+            StateListDrawable sd = new StateListDrawable();
+            sd.addState(new int[]{android.R.attr.state_focused}, selected ? selF : unF);
+            sd.addState(new int[]{}, selected ? sel : un);
+            b.setBackground(sd);
+            b.setTextColor(selected ? onAccentText()
+                    : (theme.light ? 0xFF14202A : 0xE6FFFFFF));
+            b.setTypeface(Typeface.create("sans-serif",
+                    selected ? Typeface.BOLD : Typeface.NORMAL));
+        }
+    }
+
+    private String navIcon(String s) {
+        switch (s) {
+            case "Home": return "\u2302";
+            case "Jarvis": return "\u2726";
+            case "Lights": return "\u2600";
+            case "Media Wall": return "\u25A6";
+            case "Music": return "\u266B";
+            case "Cricket": return "\u25CF";
+            case "News": return "\u25A4";
+            case "More": return "\u2026";
+            case "Settings": return "\u2699";
+            case "Guest": return "\u25CB";
+            default: return "\u25CB";
+        }
+    }
+
+    /** More: every other screen, so bottom row stays neat. */
+    private void showMore() {
+        LinearLayout c = card("More");
+        line(c, "Memory, Brief, Day, Checks, Approvals, Build, Gestures, Car, Energy, Security, Prayer and Try it — kept here so the bottom home row stays neat.");
+        String[] rest = {"Memory", "Brief", "Day", "Checks", "Approvals",
+                "Build", "Gestures", "Car", "Energy", "Security",
+                "Prayer", "Try it", "Themes", "Account"};
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        for (String s : rest) row.addView(button(s, v -> show(s)));
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.addView(row);
+        c.addView(hs);
+        panel.addView(c);
+    }
+
+    private void buildNav() {
+        navRow.removeAllViews();
+        navButtons.clear(); navNames.clear();
+        navRow.setGravity(Gravity.CENTER);
+        // Bottom HOME icon set — neat main row only (MAYUR 2026-12-21):
+        // Home, Jarvis, Lights, Media Wall, Music, Cricket, News,
+        // More, Settings. Everything else lives inside More.
+        String[] screens = guest
+                ? new String[]{"Home", "Media Wall", "Music", "Cricket", "News", "Guest"}
+                : new String[]{"Home", "Jarvis", "Lights", "Media Wall", "Music",
+                        "Cricket", "News", "More", "Settings"};
+        for (String s : screens) {
+            Button b = button(navIcon(s) + "  " + s, v -> show(s));
+            b.setTextSize(15);
+            b.setPadding(dp(18), dp(9), dp(18), dp(9));
+            LinearLayout.LayoutParams nlp =
+                    new LinearLayout.LayoutParams(-2, -2);
+            nlp.setMargins(dp(5), dp(3), dp(5), dp(3)); // clear gap, separate
+            b.setLayoutParams(nlp);
+            navButtons.add(b); navNames.add(s);
+            navRow.addView(b);
+        }
+        refreshNavSelection();
+        if (navRow.getChildCount() > 0) navRow.getChildAt(0).requestFocus();
+        buildAppsDock();
+    }
+
+    /** Bottom brand-apps dock: YouTube, Netflix, Prime, Hotstar,
+     *  Disney+, Spotify, JioCinema, Zee5, SonyLIV, Play Store,
+     *  Settings. Real installed app icon when present, otherwise a
+     *  brand-colour tile. D-pad focus: scale + accent ring. Tap
+     *  opens the app (openApp: honest not-installed -> Media Wall).
+     *  Guest mode hides Play Store + Settings. */
+    private void buildAppsDock() {
+        if (appsDock == null) return;
+        appsDock.removeAllViews();
+        // name, glyph, brand bg, brand fg
+        Object[][] apps = {
+            {"YouTube", "\u25B6", 0xE6FF0000, Color.WHITE},
+            {"Netflix", "N", 0xE6141414, 0xFFE50914},
+            {"Prime Video", "prime", 0xE600A8E1, Color.WHITE},
+            {"Hotstar", "\u2605", 0xE60C1B3A, 0xFF7FD4FF},
+            {"Disney+", "D+", 0xE6112A5C, Color.WHITE},
+            {"Spotify", "\u25CF", 0xE61DB954, 0xFF101010},
+            {"JioCinema", "Jio", 0xE6D9008D, Color.WHITE},
+            {"Zee5", "ZEE5", 0xE68230C2, Color.WHITE},
+            {"SonyLIV", "LIV", 0xE6002E6E, Color.WHITE},
+            {"Play Store", "\u25B6", 0xE6FFFFFF, 0xFF01875F},
+            {"Settings", "\u2699", 0xE63A3F47, Color.WHITE},
+        };
+        for (Object[] a : apps) {
+            String name = (String) a[0];
+            if (guest && (name.equals("Settings") || name.equals("Play Store"))) continue;
+            LinearLayout tile = new LinearLayout(this);
+            tile.setOrientation(LinearLayout.VERTICAL);
+            tile.setGravity(Gravity.CENTER);
+            tile.setFocusable(true); tile.setClickable(true);
+            tile.setContentDescription("Open " + name);
+            GradientDrawable bg = new GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    new int[]{(Integer) a[2], withAlpha((Integer) a[2], 190)});
+            bg.setCornerRadius(dp(16));
+            bg.setStroke(dp(1), withAlpha(theme.accent, 110)); // theme edge, no white overlay
+            GradientDrawable bgF = new GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    new int[]{(Integer) a[2], withAlpha((Integer) a[2], 220)});
+            bgF.setCornerRadius(dp(16));
+            bgF.setStroke(dp(3), theme.accent); // focus follows selected theme
+            StateListDrawable sd = new StateListDrawable();
+            sd.addState(new int[]{android.R.attr.state_focused}, bgF);
+            sd.addState(new int[]{}, bg);
+            tile.setBackground(sd);
+            tile.setPadding(dp(6), dp(7), dp(6), dp(6));
+            tile.setElevation(dp(6)); // each app tile stands alone with its own shadow
+            String pkg = findPackage(name);
+            if (pkg != null) {
+                try {
+                    ImageView img = new ImageView(this);
+                    img.setImageDrawable(getPackageManager().getApplicationIcon(pkg));
+                    tile.addView(img, new LinearLayout.LayoutParams(dp(34), dp(34)));
+                } catch (Exception e) {
+                    TextView g = text((String) a[1], 20, (Integer) a[3]);
+                    g.setGravity(Gravity.CENTER); tile.addView(g);
+                }
+            } else {
+                TextView g = text((String) a[1], 20, (Integer) a[3]);
+                g.setGravity(Gravity.CENTER);
+                g.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                tile.addView(g, new LinearLayout.LayoutParams(-2, dp(34)));
+            }
+            TextView label = text(name, 12, Color.WHITE);
+            label.setGravity(Gravity.CENTER);
+            label.setSingleLine(true);
+            label.setShadowLayer(6, 0, 1, 0x99000000);
+            label.setPadding(0, dp(3), 0, 0);
+            tile.addView(label);
+            tile.setOnFocusChangeListener((v, f) ->
+                    v.animate().scaleX(f ? 1.08f : 1f).scaleY(f ? 1.08f : 1f)
+                            .setDuration(150).start());
+            tile.setOnClickListener(v -> openApp(name));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(122), dp(78));
+            lp.setMargins(dp(7), dp(4), dp(7), dp(4)); // clear gap: separate, not one tab
+            tile.setLayoutParams(lp);
+            appsDock.addView(tile);
+        }
+    }
+
+    private void updateGreeting() {
+        greeting.setText("HOME"); // just HOME, not the name (MAYUR 2026-12-21)
+        java.text.SimpleDateFormat df =
+                new java.text.SimpleDateFormat("EEE d MMM", Locale.ENGLISH);
+        dateLine.setText(df.format(new java.util.Date()));
+        weatherLine.setText(condText + " " + tempText + " · " + store.place()
+                + (store.sampleData() ? " · SAMPLE" : ""));
+        whoLine.setText(guest ? "○ Guest" : "● Home");
+    }
+
+    private void show(String s) {
+        if (guest && !s.equals("Home") && !s.equals("Media Wall")
+                && !s.equals("Music") && !s.equals("Cricket")
+                && !s.equals("News") && !s.equals("Guest")
+                && !s.equals("Input") && !s.equals("Account")
+                && !s.equals("Wallpaper") && !s.equals("Display")) s = "Guest";
+        screen = s;
+        refreshNavSelection(); // Home/Jarvis tab colour = selected theme
+        if (themeFx != null) themeFx.setVisibility(s.equals("Home") ? View.VISIBLE : View.GONE); // theme overlay Home only
+        if (overlayDim != null) overlayDim.setVisibility(
+                s.equals("Input") || s.equals("Wallpaper") || s.equals("Themes")
+                        ? View.VISIBLE : View.GONE);
+        panel.removeAllViews();
+        boolean home = s.equals("Home");
+        homeLayout.setVisibility(home ? View.VISIBLE : View.GONE);
+        if (appsDockRow != null)
+            appsDockRow.setVisibility(home ? View.VISIBLE : View.GONE);
+        scrollPanel.setVisibility(home ? View.GONE : View.VISIBLE);
+        updateGreeting();
+        switch (s) {
+            case "Apps": case "Media Wall": showApps(); break;
+            case "Car": showSimple("Car", "Range, fuel and battery from Home Assistant via the home server."); break;
+            case "Energy": showSimple("Energy", "Today's usage and cost from Home Assistant via the home server."); break;
+            case "Security": showSimple("Security", "All quiet. Locks and alarm are never controlled from the remote."); break;
+            case "Prayer": showSimple("Prayer", "Prayer times for " + store.place() + " (server feed)."); break;
+            case "Try it": showTryIt(); break;
+            case "Lights": showLights(); break;
+            case "Music": showMusic(); break;
+            case "Cricket": showCricket(); break;
+            case "News": showNews(); break;
+            case "Jarvis": showJarvis(); break;
+            case "Memory": showMemory(); break;
+            case "Brief": showBrief(); break;
+            case "Day": showDay(); break;
+            case "Checks": showChecks(); break;
+            case "Approvals": showApprovals(); break;
+            case "Build": showBuild(); break;
+            case "Gestures": showGestures(); break;
+            case "More": showMore(); break;
+            case "Settings": showSettings(); break;
+            case "Input": showInputDevices(); break;
+            case "Account": showAccount(); break;
+            case "Themes": showThemes(); break;
+            case "Wallpaper": showWallpaperOverlay(); break;
+            case "Display": showSimple("Monitor / Display",
+                    "Display, picture and HDMI-CEC settings live in TV Settings. "
+                    + "Use the Input icon for Sources, Wallpaper icon to change wallpaper."); break;
+            case "Guest": showGuest(); break;
+            default: showHome();
+        }
+    }
+
+    private void showHome() {
+        // Rebuild side panels (keep title child).
+        while (todayPanel.getChildCount() > 1) todayPanel.removeViewAt(1);
+        while (homeNowPanel.getChildCount() > 1) homeNowPanel.removeViewAt(1);
+        suggestCol.removeAllViews();
+        if (guest) {
+            infoRow(todayPanel, "▦", "Apps & casting", "Nothing private");
+            infoRow(todayPanel, "☀", condText + " " + tempText, weatherDetail);
+            infoRow(todayPanel, "★", "Cricket", "Live scores");
+            infoRow(homeNowPanel, "○", "Guest mode", "PIN unlock in Guest");
+            infoRow(homeNowPanel, "⬢", networkTitle(), networkDetail());
+        } else {
+            // TODAY — real calendar (if permission) + real weather.
+            infoRow(todayPanel, "☀", condText + " " + tempText + " · " + store.place(),
+                    weatherDetail + " · live Open-Meteo");
+            java.util.List<String[]> events = todayEvents();
+            if (events == null) {
+                infoRow(todayPanel, "▦", "Calendar", "Permission needed — tap below");
+                Button allow = button("Allow calendar", v -> requestCalendar());
+                todayPanel.addView(allow);
+            } else if (events.isEmpty()) {
+                infoRow(todayPanel, "▦", "Calendar", "No events today");
+            } else {
+                for (String[] e : events) infoRow(todayPanel, "▦", e[0], e[1]);
+            }
+            infoRow(todayPanel, "◷", new java.text.SimpleDateFormat(
+                    "EEEE d MMM · h:mm a", Locale.ENGLISH).format(new java.util.Date()),
+                    "Real TV clock · Asia/Kolkata");
+            // HOME NOW — real device/network state Android exposes.
+            // Lights/car/energy stay labelled sample/server: a launcher
+            // cannot invent house sensors without the home server.
+            infoRow(homeNowPanel, "⬢", networkTitle(), networkDetail());
+            infoRow(homeNowPanel, "▣", Build.MANUFACTURER + " " + Build.MODEL,
+                    "Android " + Build.VERSION.RELEASE + " · up " + uptimeText());
+            infoRow(homeNowPanel, "⚡", storageText(), ramText());
+            infoRow(homeNowPanel, "▦", installedAppsText(),
+                    wallpaperText());
+            infoRow(homeNowPanel, "⌂", isDefaultLauncher()
+                            ? "Default launcher: ON" : "Default launcher: not set",
+                    isDefaultLauncher() ? "TV Home/power-on opens this"
+                            : "Tap below — TV asks once, then it stays");
+            // Another option in Home Now (MAYUR 2026-12-21):
+            Button def = button(isDefaultLauncher()
+                    ? "⌂ Default launcher settings" : "⌂ Set as default launcher",
+                    v -> requestDefaultLauncher());
+            homeNowPanel.addView(def);
+            infoRow(homeNowPanel, "☀", store.serverUrl().isEmpty()
+                            ? "Lights / car / energy" : "House server connected",
+                    store.serverUrl().isEmpty()
+                            ? "Sample only until home server is set"
+                            : "Real values come from your home server");
+        }
+        updateSideNote();
+        String[][] chips = guest
+                ? new String[][]{{"✦  Cricket score", "Cricket"}, {"✦  Open apps", "Media Wall"}}
+                : new String[][]{{"✦  Dim the lights for the second innings", "Lights"},
+                        {"✦  IND v NZ is on: India need 44 from 51 balls", "Cricket"},
+                        {"✦  Plug the car in tonight: battery at 9%", "Car"}};
+        for (String[] chip : chips) {
+            Button b = button(chip[0], v -> show(chip[1]));
+            b.setTextSize(15);
+            suggestCol.addView(b);
+        }
+    }
+
+    // ---- Real Home Now / Today helpers (no fake numbers) ----
+    private String networkTitle() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager)
+                    getSystemService(Context.CONNECTIVITY_SERVICE);
+            Network n = cm == null ? null : cm.getActiveNetwork();
+            if (n == null) return "Internet: offline";
+            NetworkCapabilities cap = cm.getNetworkCapabilities(n);
+            if (cap == null) return "Internet: connected";
+            if (cap.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                String ssid = "";
+                try {
+                    WifiManager wm = (WifiManager) getApplicationContext()
+                            .getSystemService(Context.WIFI_SERVICE);
+                    WifiInfo wi = wm == null ? null : wm.getConnectionInfo();
+                    if (wi != null && wi.getSSID() != null)
+                        ssid = wi.getSSID().replace("\"", "");
+                    if (wi != null && wi.getLinkSpeed() > 0)
+                        return "Wi-Fi " + ssid + " · " + wi.getLinkSpeed() + " Mb/s link";
+                } catch (Exception ignore) {}
+                return "Wi-Fi connected" + (ssid.isEmpty() ? "" : " · " + ssid);
+            }
+            if (cap.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+                return "Ethernet connected";
+            if (cap.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
+                return "Mobile data connected";
+            return "Internet connected";
+        } catch (Exception e) { return "Internet: unknown"; }
+    }
+    private String networkDetail() {
+        try {
+            java.util.Enumeration<java.net.NetworkInterface> ifs =
+                    java.net.NetworkInterface.getNetworkInterfaces();
+            while (ifs.hasMoreElements()) {
+                java.net.NetworkInterface ni = ifs.nextElement();
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                java.util.Enumeration<java.net.InetAddress> addrs = ni.getInetAddresses();
+                while (addrs.hasMoreElements()) {
+                    java.net.InetAddress a = addrs.nextElement();
+                    if (a instanceof java.net.Inet4Address && !a.isLoopbackAddress())
+                        return "TV IP " + a.getHostAddress() + " · control " + controlAddress();
+                }
+            }
+        } catch (Exception ignore) {}
+        return "Control " + controlAddress();
+    }
+    private String uptimeText() {
+        long m = SystemClock.elapsedRealtime() / 60000;
+        return m < 60 ? m + " min" : (m / 60) + "h " + (m % 60) + "m";
+    }
+    private String storageText() {
+        try {
+            StatFs fs = new StatFs(Environment.getDataDirectory().getPath());
+            long free = fs.getAvailableBytes(), total = fs.getTotalBytes();
+            return String.format(Locale.ENGLISH, "Storage %.1f / %.1f GB free",
+                    free / 1e9, total / 1e9);
+        } catch (Exception e) { return "Storage unknown"; }
+    }
+    private String ramText() {
+        try {
+            ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+            ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+            am.getMemoryInfo(mi);
+            return String.format(Locale.ENGLISH, "RAM %.1f / %.1f GB free",
+                    mi.availMem / 1e9, mi.totalMem / 1e9);
+        } catch (Exception e) { return "RAM unknown"; }
+    }
+    private String installedAppsText() {
+        try {
+            Intent i = new Intent(Intent.ACTION_MAIN);
+            i.addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
+            int n = getPackageManager().queryIntentActivities(i, 0).size();
+            return n + " TV apps installed";
+        } catch (Exception e) { return "Apps unknown"; }
+    }
+    private String wallpaperText() {
+        if (wallpaper == null || wallpaper.files().isEmpty())
+            return "Wallpaper: upload 8K parts";
+        return "Wallpaper " + (wallpaper.currentIndex() + 1) + " of "
+                + wallpaper.files().size() + " · changes every 30 min";
+    }
+    private void requestCalendar() {
+        if (Build.VERSION.SDK_INT >= 23)
+            requestPermissions(new String[]{Manifest.permission.READ_CALENDAR}, REQ_CALENDAR);
+    }
+    /** Today's real calendar events, or null if permission not granted. */
+    private java.util.List<String[]> todayEvents() {
+        if (checkSelfPermission(Manifest.permission.READ_CALENDAR)
+                != PackageManager.PERMISSION_GRANTED) return null;
+        java.util.List<String[]> out = new ArrayList<>();
+        try {
+            Calendar day = Calendar.getInstance();
+            day.set(Calendar.HOUR_OF_DAY, 0); day.set(Calendar.MINUTE, 0);
+            day.set(Calendar.SECOND, 0); day.set(Calendar.MILLISECOND, 0);
+            long begin = day.getTimeInMillis(), end = begin + 86400000L;
+            Uri uri = CalendarContract.Instances.CONTENT_URI.buildUpon()
+                    .appendPath(String.valueOf(begin)).appendPath(String.valueOf(end)).build();
+            Cursor cur = getContentResolver().query(uri,
+                    new String[]{CalendarContract.Instances.TITLE,
+                            CalendarContract.Instances.BEGIN,
+                            CalendarContract.Instances.ALL_DAY},
+                    null, null, CalendarContract.Instances.BEGIN + " ASC");
+            if (cur != null) {
+                java.text.SimpleDateFormat tf =
+                        new java.text.SimpleDateFormat("h:mm a", Locale.ENGLISH);
+                while (cur.moveToNext() && out.size() < 3) {
+                    String title = cur.getString(0);
+                    out.add(new String[]{title == null ? "Event" : title,
+                            cur.getInt(2) == 1 ? "All day · real calendar"
+                                    : tf.format(new java.util.Date(cur.getLong(1)))
+                                            + " · real calendar"});
+                }
+                cur.close();
+            }
+        } catch (Exception ignore) {}
+        return out;
+    }
+    @Override public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(req, perms, res);
+        if (req == REQ_CALENDAR) {
+            status(res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED
+                    ? "Calendar allowed — Today is real now."
+                    : "Calendar not allowed — Today shows weather only.");
+            show("Home");
+        }
+    }
+
+    // ---- Default launcher (power on / Home button opens this) ----
+    public boolean isDefaultLauncher() {
+        try {
+            Intent home = new Intent(Intent.ACTION_MAIN);
+            home.addCategory(Intent.CATEGORY_HOME);
+            ResolveInfo ri = getPackageManager()
+                    .resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY);
+            return ri != null && ri.activityInfo != null
+                    && getPackageName().equals(ri.activityInfo.packageName);
+        } catch (Exception e) { return false; }
+    }
+    private void requestDefaultLauncher() {
+        // Android 10+: ask for the HOME role — TV shows one system
+        // dialog; after MAYUR taps yes, power-on/Home opens this
+        // launcher every time (until changed in TV Settings).
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                RoleManager rm = (RoleManager) getSystemService(Context.ROLE_SERVICE);
+                if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME)
+                        && !rm.isRoleHeld(RoleManager.ROLE_HOME)) {
+                    startActivityForResult(
+                            rm.createRequestRoleIntent(RoleManager.ROLE_HOME), REQ_HOME_ROLE);
+                    return;
+                }
+                if (rm != null && rm.isRoleHeld(RoleManager.ROLE_HOME)) {
+                    status("Already the default launcher — TV power-on opens this.");
+                    return;
+                }
+            }
+        } catch (Exception ignore) {}
+        try {
+            startActivity(new Intent(Settings.ACTION_HOME_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            status("Pick MyTVHome / Avan as the default Home app.");
+        } catch (Exception e) {
+            try {
+                startActivity(new Intent(Settings.ACTION_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                status("TV Settings > Apps > Default apps > Home app > pick this launcher.");
+            } catch (Exception e2) {
+                status("Open TV Settings > Apps > Default apps > Home app and pick this launcher.");
+            }
+        }
+    }
+
+    /** Side note from phone/PC control website or home server. */
+    private void updateSideNote() {
+        if (sideNotePanel == null) return;
+        while (sideNotePanel.getChildCount() > 1) sideNotePanel.removeViewAt(1);
+        if (!assistant.sideNoteVisible()) {
+            sideNotePanel.setVisibility(View.GONE);
+            return;
+        }
+        sideNotePanel.setVisibility(View.VISIBLE);
+        ((TextView) sideNotePanel.getChildAt(0))
+                .setText("\u25CF LIVE \u00B7 " + assistant.sideNoteTitle().toUpperCase(Locale.ENGLISH));
+        TextView body = text(assistant.sideNoteText(), 21, Color.WHITE);
+        body.setLineSpacing(0, 1.3f);
+        body.setPadding(0, dp(12), 0, dp(6));
+        sideNotePanel.addView(body);
+        TextView live = text("Live \u00B7 updates from your phone / PC", 12, 0xB3FFFFFF);
+        live.setPadding(0, dp(8), 0, 0);
+        sideNotePanel.addView(live);
+    }
+
+    private String sampleTag() { return store.sampleData() ? " · sample" : ""; }
+
+    /** Editable memory: facts, preferences, unfinished. Same store for
+     *  voice and text; guests never see it. */
+    private void showMemory() {
+        LinearLayout c = card("Memory — what Jarvis remembers");
+        line(c, "Say \"remember that ...\", \"I prefer ...\" or \"remind me to ...\" "
+                + "(English, Hindi or Hinglish), or add below. Delete anything, any time.");
+        java.util.List<JSONObject> all = assistant.memory();
+        if (all.isEmpty()) line(c, "Nothing remembered yet.");
+        for (int i = 0; i < all.size(); i++) {
+            JSONObject e = all.get(i);
+            LinearLayout r = rowOf(c);
+            TextView t = text("[" + e.optString("kind") + "] " + e.optString("text"),
+                    memoryZoom ? 22 : 16, Color.WHITE);
+            r.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+            final int idx = i;
+            r.addView(button("Delete", v -> {
+                assistant.deleteMemory(idx);
+                serverPost("/tv/memory/delete", "{\"index\":" + idx + "}");
+                show("Memory");
+            }));
+        }
+        EditText add = field(c, "Add to memory", "", false);
+        LinearLayout r = rowOf(c);
+        for (String kind : new String[]{"fact", "preference", "unfinished"}) {
+            r.addView(button("Add " + kind, v -> {
+                String text = add.getText().toString().trim();
+                if (text.isEmpty()) return;
+                assistant.addMemory(kind, text);
+                serverPost("/tv/memory", "{\"kind\":\"" + kind + "\",\"text\":"
+                        + JSONObject.quote(text) + "}");
+                show("Memory");
+            }));
+        }
+        LinearLayout r2 = rowOf(c);
+        r2.addView(button(memoryZoom ? "Zoom out" : "Zoom in (two-hands gesture)",
+                v -> { memoryZoom = !memoryZoom; show("Memory"); }));
+        line(c, "Memory syncs through the home server when one is set; "
+                + "it stays editable and deletable here either way.");
+    }
+
+    private String briefText() {
+        StringBuilder b = new StringBuilder();
+        b.append(store.place()).append(": ").append(condText).append(", ")
+                .append(tempText).append(". ");
+        java.util.List<JSONObject> open = assistant.memoryOfKind("unfinished");
+        if (!open.isEmpty()) {
+            b.append("Unfinished: ");
+            for (int i = 0; i < Math.min(3, open.size()); i++) {
+                if (i > 0) b.append("; ");
+                b.append(open.get(i).optString("text"));
+            }
+            b.append(". ");
+        }
+        if (!assistant.lastAlert().isEmpty())
+            b.append("House check: ").append(assistant.lastAlert()).append(". ");
+        if (assistant.sideNoteVisible())
+            b.append("Side note: ").append(assistant.sideNoteText()).append(".");
+        return b.toString();
+    }
+
+    private void showBrief() {
+        LinearLayout c = card("Morning brief" + sampleTag());
+        line(c, briefText());
+        line(c, "Today (sample/server): dinner with family 19:30 · gym 18:30 · "
+                + "car battery 9%, plug in tonight.");
+        line(c, "Calendar and email are read-only through the home server; "
+                + "nothing private is shown to guests.");
+        LinearLayout r = rowOf(c);
+        r.addView(button("Speak brief", v -> speak(briefText())));
+        r.addView(button("My day", v -> show("Day")));
+        CheckBox on = new CheckBox(this);
+        on.setText("Show morning brief automatically");
+        on.setTextColor(Color.WHITE); on.setChecked(assistant.briefEnabled());
+        c.addView(on);
+        EditText time = field(c, "Brief time (HH:mm)", assistant.briefTime(), false);
+        LinearLayout r2 = rowOf(c);
+        r2.addView(button("Save brief settings", v -> {
+            assistant.saveBrief(on.isChecked(), time.getText().toString());
+            status("Morning brief " + (on.isChecked() ? "on at " : "off, was ")
+                    + assistant.briefTime());
+        }));
+    }
+
+    /** Knows my day: calendar/email read-only, car charge, investments
+     *  summary — all server-fed, sample-labelled until connected. */
+    private void showDay() {
+        LinearLayout c = card("My day" + sampleTag());
+        line(c, "Calendar (read-only): Dinner with family today 19:30 · "
+                + "Car service tomorrow 09:00 · Gym today 18:30");
+        line(c, "Email (read-only): 3 unread, nothing urgent (summary only, "
+                + "no message bodies on TV)");
+        line(c, "Car: battery 9% · fuel 62% · range 212 mi — plug in tonight");
+        line(c, "Investments: summary only from the home server; no account "
+                + "numbers, no trading from the TV");
+        line(c, store.serverUrl().isEmpty()
+                ? "Sample data — connect the home server in Settings for real "
+                        + "calendar/email/car/investment feeds."
+                : "Live feeds come from the home server (GET /tv/day).");
+        LinearLayout r = rowOf(c);
+        r.addView(button("Morning brief", v -> show("Brief")));
+        r.addView(button("Refresh from server", v -> {
+            serverPost("/tv/day/refresh", "{}");
+            status(store.serverUrl().isEmpty()
+                    ? "No home server set — showing sample day."
+                    : "Asked the home server to refresh your day.");
+        }));
+    }
+
+    private void showChecks() {
+        LinearLayout c = card("House checks — every 30 minutes");
+        line(c, "Doors, leaks and internet, checked every "
+                + assistant.checkIntervalMinutes() + " minutes. Silent unless "
+                + "it matters: no alert, no sound, no screen change.");
+        line(c, "Last check: " + (assistant.lastCheckAt() == 0 ? "not yet"
+                : new java.text.SimpleDateFormat("HH:mm", Locale.ENGLISH)
+                        .format(new java.util.Date(assistant.lastCheckAt())))
+                + (assistant.lastAlert().isEmpty() ? " · all quiet"
+                        : " · alert: " + assistant.lastAlert()));
+        CheckBox on = check(c, "Checks on", assistant.checksEnabled());
+        CheckBox doors = check(c, "Doors", assistant.checkDoors());
+        CheckBox leaks = check(c, "Leaks", assistant.checkLeaks());
+        CheckBox net = check(c, "Internet down", assistant.checkInternet());
+        LinearLayout langRow = rowOf(c);
+        Button langBtn = button("Jarvis language: " + assistant.language(), v -> {
+            String[] langs = {"auto", "en", "hi", "hinglish"};
+            int next = 0;
+            for (int i = 0; i < langs.length; i++)
+                if (langs[i].equals(assistant.language())) next = (i + 1) % langs.length;
+            assistant.setLanguage(langs[next]);
+            ((Button) v).setText("Jarvis language: " + langs[next]);
+            status("Jarvis language: " + langs[next]
+                    + " (auto detects English/Hindi/Hinglish per command)");
+        });
+        langRow.addView(langBtn);
+        line(c, "Control from phone/PC: open http://" + controlAddress()
+                + " on the same Wi-Fi (companion website: side note, "
+                + "wallpaper, lights/music, guest, Jarvis, settings). "
+                + "Set a TV key above to require it; never port-forward this.");
+        LinearLayout r = rowOf(c);
+        r.addView(button("Save", v -> {
+            assistant.saveChecks(on.isChecked(), doors.isChecked(),
+                    leaks.isChecked(), net.isChecked());
+            serverPost("/tv/checks/config", checksJson());
+            status("House checks saved.");
+        }));
+        r.addView(button("Check now", v -> runHouseCheck(true)));
+        line(c, "Real 24/7 checks run on the home server/Home Assistant "
+                + "(sensors live there); the TV app also checks while it runs "
+                + "and only speaks up when the server reports a problem.");
+    }
+
+    private CheckBox check(LinearLayout c, String label, boolean value) {
+        CheckBox b = new CheckBox(this);
+        b.setText(label); b.setTextColor(Color.WHITE); b.setChecked(value);
+        c.addView(b);
+        return b;
+    }
+
+    private String checksJson() {
+        return "{\"enabled\":" + assistant.checksEnabled()
+                + ",\"doors\":" + assistant.checkDoors()
+                + ",\"leaks\":" + assistant.checkLeaks()
+                + ",\"internet\":" + assistant.checkInternet()
+                + ",\"intervalMinutes\":" + assistant.checkIntervalMinutes() + "}";
+    }
+
+    private void showApprovals() {
+        LinearLayout c = card("Approvals — asks first");
+        line(c, "Locks, alarm, spending and sending never happen from the TV. "
+                + "Jarvis queues them here and they run only after your yes "
+                + "on your phone (home server).");
+        java.util.List<JSONObject> all = assistant.approvals();
+        if (all.isEmpty()) line(c, "Nothing waiting for approval.");
+        for (int i = 0; i < all.size(); i++) {
+            JSONObject e = all.get(i);
+            LinearLayout r = rowOf(c);
+            TextView t = text("[" + e.optString("action") + "] "
+                    + e.optString("detail") + " — " + e.optString("status"),
+                    16, Color.WHITE);
+            r.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+            final int idx = i;
+            r.addView(button("Cancel request", v -> {
+                assistant.deleteApproval(idx);
+                show("Approvals");
+            }));
+        }
+        line(c, store.serverUrl().isEmpty()
+                ? "No home server set: requests stay queued on the TV and "
+                        + "nothing is executed."
+                : "Pending requests were sent to the home server for phone approval.");
+    }
+
+    private void showBuild() {
+        LinearLayout c = card("Builds itself");
+        line(c, "Ask for a feature: Jarvis plans it, you approve on your "
+                + "phone, then the home server builds and tests it. "
+                + "Nothing is built or installed without approval.");
+        EditText feature = field(c, "Feature to build", "", false);
+        LinearLayout r = rowOf(c);
+        r.addView(button("Plan it", v -> {
+            String f = feature.getText().toString().trim();
+            if (f.isEmpty()) return;
+            queueBuild(f);
+            show("Build");
+        }));
+        java.util.List<JSONObject> all = assistant.buildQueue();
+        if (all.isEmpty()) line(c, "No build requests yet.");
+        for (int i = 0; i < all.size(); i++) {
+            JSONObject e = all.get(i);
+            LinearLayout row = rowOf(c);
+            TextView t = text(e.optString("feature") + " — plan → approve → "
+                    + "build → test · " + e.optString("status"), 16, Color.WHITE);
+            row.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+            final int idx = i;
+            row.addView(button("Remove", v -> {
+                assistant.deleteBuild(idx);
+                show("Build");
+            }));
+        }
+    }
+
+    private void queueBuild(String feature) {
+        assistant.requestBuild(feature);
+        serverPost("/tv/self-build", "{\"feature\":" + JSONObject.quote(feature)
+                + ",\"steps\":[\"plan\",\"approve\",\"build\",\"test\"]}");
+    }
+
+    private void showGestures() {
+        LinearLayout c = card("Hand gestures");
+        line(c, "Open palm = stop Jarvis mid-sentence. Two hands = zoom the "
+                + "memory map. Saying \"stop\" / \"ruko\" does the same today.");
+        line(c, "Honest status: real gesture recognition needs a camera on "
+                + "or facing the TV plus a hand-tracking model (e.g. MediaPipe "
+                + "on the home server). This build has the actions wired and "
+                + "a camera placeholder — no camera is read yet.");
+        TextView cam = text("▣  Camera placeholder — no camera connected", 16, 0xBBFFFFFF);
+        cam.setGravity(Gravity.CENTER);
+        cam.setBackground(glass(14));
+        cam.setPadding(dp(20), dp(46), dp(20), dp(46));
+        c.addView(cam);
+        LinearLayout r = rowOf(c);
+        r.addView(button("Simulate open palm — stop", v -> stopJarvis()));
+        r.addView(button("Simulate two hands — zoom memory", v -> {
+            memoryZoom = true;
+            show("Memory");
+        }));
+    }
+
+    private void stopJarvis() {
+        stopListening();
+        if (tts != null) tts.stop();
+        status("Jarvis stopped.");
+    }
+
+    private void showSimple(String title, String body) {
+        LinearLayout c = card(title + (store.sampleData() ? " · sample" : ""));
+        line(c, body);
+    }
+    private void showTryIt() {
+        LinearLayout c = card("Try it — weather & wallpaper preview");
+        line(c, "Preview every weather loop; wallpaper changes every 30 minutes.");
+        LinearLayout r = rowOf(c);
+        for (String cond : new String[]{"clear", "cloudy", "rain", "storm", "snow", "fog", "night"})
+            r.addView(button(cond, v -> setWeatherLoop(cond)));
+    }
+
+    private void showApps() {
+        LinearLayout c = card("Apps");
+        PackageManager pm = getPackageManager();
+        List<ResolveInfo> all = new ArrayList<>();
+        all.addAll(pm.queryIntentActivities(
+                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER), 0));
+        all.addAll(pm.queryIntentActivities(
+                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0));
+        Set<String> seen = new HashSet<>();
+        List<ResolveInfo> apps = new ArrayList<>();
+        for (ResolveInfo ri : all) {
+            String pkg = ri.activityInfo.packageName;
+            if (pkg.equals(getPackageName()) || !seen.add(pkg)) continue;
+            if (guest && (pkg.contains("vending") || pkg.contains("settings"))) continue; // hide store/settings from guests
+            apps.add(ri);
+        }
+        Collections.sort(apps, new Comparator<ResolveInfo>() {
+            @Override public int compare(ResolveInfo a, ResolveInfo b) {
+                return a.loadLabel(pm).toString()
+                        .compareToIgnoreCase(b.loadLabel(pm).toString());
+            }
+        });
+        LinearLayout row = null;
+        for (int i = 0; i < apps.size(); i++) {
+            if (i % 5 == 0) row = rowOf(c);
+            ResolveInfo ri = apps.get(i);
+            LinearLayout pill = new LinearLayout(this);
+            pill.setGravity(Gravity.CENTER_VERTICAL);
+            pill.setPadding(dp(14), dp(8), dp(18), dp(8));
+            pill.setBackground(focusBg(glass(22), 22));
+            pill.setFocusable(true); pill.setClickable(true);
+            ImageView img = new ImageView(this);
+            img.setImageDrawable(ri.loadIcon(pm));
+            pill.addView(img, new LinearLayout.LayoutParams(dp(30), dp(30)));
+            TextView n = text("  " + ri.loadLabel(pm), 16, Color.WHITE);
+            pill.addView(n);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.setMargins(dp(5), dp(5), dp(5), dp(5));
+            pill.setLayoutParams(lp);
+            pill.setOnFocusChangeListener((v, f) ->
+                    v.animate().scaleX(f ? 1.07f : 1f).scaleY(f ? 1.07f : 1f).setDuration(140).start());
+            pill.setOnClickListener(v -> {
+                Intent launch = pm.getLaunchIntentForPackage(ri.activityInfo.packageName);
+                if (launch != null) startActivity(launch);
+            });
+            row.addView(pill);
+        }
+        if (apps.isEmpty()) line(c, "No launchable apps found.");
+    }
+
+    private void showLights() {
+        LinearLayout c = card("Lights" + (store.sampleData() ? " · sample" : ""));
+        line(c, "Real control runs through your home server → Home Assistant → Hue.");
+        line(c, "Hue Sync: edge colours follow the picture; music mode pulses with songs (server-side).");
+        String[] rooms = {"Living room", "Bedroom", "Kitchen", "TV backlight"};
+        LinearLayout tiles = rowOf(c);
+        for (String room : rooms) {
+            boolean on = lightState.getOrDefault(room, true);
+            Button tile = tileButton((on ? "\u2600" : "\u25CB") + "\n" + room
+                    + "\n" + (on ? "On" : "Off"), v -> {
+                boolean now = !lightState.getOrDefault(room, true);
+                lightState.put(room, now);
+                serverPost("/tv/lights", "{\"room\":\"" + room + "\",\"on\":" + now + "}");
+                status(room + " \u2192 " + (now ? "on" : "off")
+                        + (store.serverUrl().isEmpty() ? " (sample, no server)" : ""));
+                show("Lights");
+            });
+            if (on) { // bulb on = warm yellow tile
+                GradientDrawable y = new GradientDrawable();
+                y.setColor(0x66FFC93D); y.setCornerRadius(dp(16));
+                y.setStroke(dp(2), 0xFFFFC93D);
+                GradientDrawable yf = new GradientDrawable();
+                yf.setColor(0xFFFFE9A8); yf.setCornerRadius(dp(16));
+                yf.setStroke(dp(3), 0xFF33E0FF);
+                StateListDrawable sd = new StateListDrawable();
+                sd.addState(new int[]{android.R.attr.state_focused}, yf);
+                sd.addState(new int[]{}, y);
+                tile.setBackground(sd);
+                tile.setTextColor(0xFFFFE9A8);
+            } // off = outline glass tile (tileButton default)
+            tiles.addView(tile);
+        }
+    }
+
+    private void showMusic() {
+        LinearLayout c = card("Music" + (store.sampleData() ? " · sample" : ""));
+        line(c, "Now playing (sample): Finding Her — Kushagra");
+        line(c, "Speakers: TV · Living room · Bedroom (Music Assistant via home server)");
+        LinearLayout r = rowOf(c);
+        final boolean[] playing = {false};
+        r.addView(button("Play", v -> {
+            playing[0] = !playing[0];
+            ((Button) v).setText(playing[0] ? "Pause" : "Play");
+            serverPost("/tv/music", "{\"action\":\"" + (playing[0] ? "play" : "pause") + "\"}");
+            status(playing[0] ? "Music playing — lights sync to music (server)" : "Music paused");
+        }));
+        r.addView(button("Next", v -> status("Next track (sample)")));
+    }
+
+    private void showCricket() {
+        LinearLayout c = card("Cricket" + (store.sampleData() ? " · sample" : ""));
+        line(c, "IND 287/6 (50)  vs  AUS 254 all out — India won by 33 runs (sample)");
+        line(c, "Live scorecard + ball-by-ball arrive from a free feed via the home server.");
+    }
+
+    private void showNews() {
+        LinearLayout c = card("News" + (store.sampleData() ? " · sample" : ""));
+        line(c, "• Sample headline one — replace with your feed.");
+        line(c, "• Sample headline two — guests may see this screen.");
+        line(c, "Private things (mail, money, health, address) never appear on TV.");
+    }
+
+    private void showJarvis() {
+        LinearLayout c = card("Ask Jarvis");
+        line(c, "Speak or type — English, Hindi or Hinglish. Voice and text "
+                + "share the same memory. Language: " + assistant.language()
+                + " (change in Settings).");
+        line(c, "Try: open YouTube · play Arijit Singh songs · watch RRR on "
+                + "Netflix · yaad rakho ... · morning brief · mera din · "
+                + "ghar check karo · lock the door (asks phone first)");
+        LinearLayout r0 = rowOf(c);
+        r0.addView(button("Jarvis mic — speak", v -> startListening()));
+        EditText typed = field(c, "Type a command", "", false);
+        LinearLayout r1 = rowOf(c);
+        r1.addView(button("Run command", v -> {
+            String q = typed.getText().toString().trim();
+            if (!q.isEmpty()) handleCommand(q);
+        }));
+        String[] chips = {"Open YouTube", "Open Netflix", "Play Arijit Singh songs",
+                "Watch RRR on Netflix", "Morning brief", "Mera din",
+                "Ghar check karo", "Meri memory dikhao", "Weather",
+                "Go home", "Lights off", "Next wallpaper", "Close YouTube"};
+        LinearLayout row = null;
+        for (int i = 0; i < chips.length; i++) {
+            if (i % 3 == 0) row = rowOf(c);
+            String chip = chips[i];
+            row.addView(button(chip, v -> handleCommand(chip)));
+        }
+        java.util.List<JSONObject> recent = assistant.conversation();
+        if (!recent.isEmpty()) {
+            line(c, "Recent (voice + text, same memory):");
+            for (int i = Math.max(0, recent.size() - 5); i < recent.size(); i++) {
+                JSONObject e = recent.get(i);
+                line(c, "· [" + e.optString("source") + "/" + e.optString("lang")
+                        + "] " + e.optString("text"));
+            }
+        }
+    }
+
+    private EditText field(LinearLayout c, String label, String value, boolean secret) {
+        line(c, label);
+        EditText e = new EditText(this);
+        e.setText(value); e.setTextColor(Color.WHITE); e.setTextSize(17);
+        e.setBackground(focusBg(glass(12), 12));
+        e.setPadding(dp(16), dp(10), dp(16), dp(10));
+        if (secret) e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        c.addView(e, new LinearLayout.LayoutParams(dp(560), -2));
+        return e;
+    }
+
+
+    /** Apply + persist theme, rebuild UI. Jarvis blue orb, no border. */
+    private void applyTheme(Theme t) {
+        store.saveTheme(t.name);
+        skipBurstOnce = true;
+        status("Theme: " + t.name);
+        recreate();
+    }
+
+    /** Theme picker: 20 themes, swatch dot + name, checkmark = current. */
+    private void showThemes() {
+        LinearLayout c = card("Themes — current: " + theme.name);
+        line(c, "Production themes: neutral dark glass boxes always — no colour wash over the wallpaper. Theme light overlay applies to HOME only — Settings and inner screens stay neutral default, top icons stay neutral white, bottom apps are separate tiles and the Home/Jarvis bottom tab takes the theme colour. Jarvis orb stays default blue with no border. Saved on TV.");
+        LinearLayout row = null;
+        for (int i = 0; i < Theme.ALL.length; i++) {
+            if (i % 4 == 0) row = rowOf(c);
+            final Theme t = Theme.ALL[i];
+            Button b = button((t.name.equals(theme.name) ? "\u2713 " : "\u25CF ") + t.name,
+                    v -> applyTheme(t));
+            b.setTextColor(t.accent);
+            GradientDrawable sw = new GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    new int[]{0xA612161E, withAlpha(t.accent, 90)});
+            sw.setCornerRadius(dp(t.radius));
+            sw.setStroke(dp(2), t.accent);
+            b.setBackground(focusBg(sw, 22));
+            row.addView(b);
+        }
+        LinearLayout r = rowOf(c);
+        r.addView(button("Back to Settings", v -> show("Settings")));
+        r.addView(button("Close", v -> show("Home")));
+    }
+
+    /** Tile button: glass tile, focused = light invert (white fill, dark text). */
+    private Button tileButton(String label, View.OnClickListener click) {
+        Button b = new Button(this);
+        b.setText(label); b.setTextSize(16); b.setTextColor(ink());
+        b.setAllCaps(false);
+        GradientDrawable normal = glass(16);
+        GradientDrawable focused = new GradientDrawable();
+        focused.setColor(0xFFF2F7FA); focused.setCornerRadius(dp(16));
+        focused.setStroke(dp(3), 0xFF33E0FF);
+        StateListDrawable sd = new StateListDrawable();
+        sd.addState(new int[]{android.R.attr.state_focused}, focused);
+        sd.addState(new int[]{}, normal);
+        b.setBackground(sd);
+        b.setPadding(dp(18), dp(14), dp(18), dp(14));
+        b.setFocusable(true);
+        b.setOnFocusChangeListener((v, f) -> {
+            ((Button) v).setTextColor(f ? 0xFF10202E : ink());
+            v.animate().scaleX(f ? 1.06f : 1f).scaleY(f ? 1.06f : 1f).setDuration(140).start();
+        });
+        b.setOnClickListener(click);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(210), dp(92));
+        lp.setMargins(dp(6), dp(6), dp(6), dp(6));
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    /** Wallpaper overlay: thumbnails, checkmark on current, Add/Delete/Close. */
+    private void showWallpaperOverlay() {
+        LinearLayout c = card("Wallpaper — changes every 30 min");
+        java.util.List<String> files = wallpaper.files();
+        if (files.isEmpty()) line(c, "No wallpaper assets in this build yet — upload the 8K parts.");
+        int cur = wallpaper.currentIndex();
+        LinearLayout row = null;
+        for (int i = 0; i < files.size(); i++) {
+            if (i % 4 == 0) row = rowOf(c);
+            final int idx = i;
+            final String path = files.get(i);
+            FrameLayout tile = new FrameLayout(this);
+            ImageView thumb = new ImageView(this);
+            thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            thumb.setBackground(glass(12));
+            tile.addView(thumb, new FrameLayout.LayoutParams(-1, -1));
+            TextView mark = text(idx == cur ? "\u2713" : "", 26, 0xFF7CFFB2);
+            mark.setGravity(Gravity.TOP | Gravity.END);
+            mark.setShadowLayer(8, 0, 2, 0xCC000000);
+            tile.addView(mark, new FrameLayout.LayoutParams(-1, -2));
+            String num = path.substring(path.lastIndexOf('-') + 1).replace(".jpg", "");
+            TextView lab = text("#" + num, 14, Color.WHITE);
+            lab.setGravity(Gravity.BOTTOM | Gravity.START);
+            lab.setShadowLayer(8, 0, 2, 0xCC000000);
+            tile.addView(lab, new FrameLayout.LayoutParams(-1, -1));
+            tile.setFocusable(true); tile.setClickable(true);
+            tile.setContentDescription("Wallpaper " + num);
+            tile.setOnFocusChangeListener((v, f) ->
+                    v.animate().scaleX(f ? 1.07f : 1f).scaleY(f ? 1.07f : 1f).setDuration(140).start());
+            tile.setOnClickListener(v -> { wallpaper.select(idx); show("Wallpaper"); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(300), dp(169));
+            lp.setMargins(dp(6), dp(6), dp(6), dp(6));
+            tile.setLayoutParams(lp);
+            row.addView(tile);
+            new Thread(() -> {
+                try (java.io.InputStream in = getAssets().open(path)) {
+                    android.graphics.BitmapFactory.Options o =
+                            new android.graphics.BitmapFactory.Options();
+                    o.inSampleSize = 8;
+                    android.graphics.Bitmap bmp =
+                            android.graphics.BitmapFactory.decodeStream(in, null, o);
+                    handler.post(() -> thumb.setImageBitmap(bmp));
+                } catch (Exception ignore) {}
+            }).start();
+        }
+        LinearLayout r = rowOf(c);
+        r.addView(button("\uFF0B Add", v -> {
+            try {
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                i.setType("image/*");
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                startActivityForResult(i, 77);
+            } catch (Exception e) { status("No file picker on this TV."); }
+        }));
+        r.addView(button("\u2715 Delete current", v -> {
+            if (cur < 0 || cur >= files.size()) return;
+            java.util.Set<String> hid = new HashSet<>(getSharedPreferences("wallpaper", 0)
+                    .getStringSet("hidden", new HashSet<>()));
+            hid.add(files.get(cur));
+            getSharedPreferences("wallpaper", 0).edit().putStringSet("hidden", hid).apply();
+            wallpaper.reload();
+            status("Wallpaper removed from carousel (asset stays in app).");
+            show("Wallpaper");
+        }));
+        r.addView(button("Next wallpaper", v -> { wallpaper.next(); show("Wallpaper"); }));
+        r.addView(button("Close", v -> show("Home")));
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == 77 && res == RESULT_OK && data != null && data.getData() != null) {
+            try {
+                getContentResolver().takePersistableUriPermission(data.getData(),
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (Exception ignore) {}
+            getSharedPreferences("wallpaper", 0).edit()
+                    .putString("custom_uri", data.getData().toString()).apply();
+            status("Wallpaper added — saved on TV. Carousel keeps rotating the built-in set.");
+        }
+        if (req == REQ_HOME_ROLE) {
+            status(isDefaultLauncher()
+                    ? "Default launcher ON — TV power-on and Home button open this."
+                    : "Not set yet — Settings > Default launcher to try again.");
+            show("Home");
+        }
+    }
+
+    private void showSettings() {
+        LinearLayout c = card("Settings");
+        LinearLayout tr = rowOf(c);
+        tr.addView(button("\u25CF Theme: " + theme.name + " — change", v -> show("Themes")));
+        tr.addView(button("Account", v -> show("Account")));
+        tr.addView(button("Wallpaper", v -> show("Wallpaper")));
+        LinearLayout dr = rowOf(c);
+        dr.addView(button(isDefaultLauncher()
+                ? "\u2302 Default launcher: ON" : "\u2302 Set as default launcher (power-on)",
+                v -> requestDefaultLauncher()));
+        dr.addView(button("Allow calendar (Today)", v -> requestCalendar()));
+        line(c, "Default launcher: tap the button, TV asks once, tap yes. "
+                + "After that TV power on/off and the Home button open this "
+                + "launcher. Some TVs also need Settings > Apps > Default "
+                + "apps > Home app. Full steps: DEFAULT-LAUNCHER.txt in the zip.");
+        EditText n1 = field(c, "Name 1", store.name1(), false);
+        EditText n2 = field(c, "Name 2 (optional)", store.name2(), false);
+        CheckBox h1 = new CheckBox(this); h1.setText("Name 1 is home"); h1.setTextColor(Color.WHITE);
+        h1.setChecked(store.home1()); c.addView(h1);
+        CheckBox h2 = new CheckBox(this); h2.setText("Name 2 is home"); h2.setTextColor(Color.WHITE);
+        h2.setChecked(store.home2()); c.addView(h2);
+        CheckBox sample = new CheckBox(this); sample.setText("Sample-data mode");
+        sample.setTextColor(Color.WHITE); sample.setChecked(store.sampleData()); c.addView(sample);
+        EditText server = field(c, "Home server URL (blank = sample only)", store.serverUrl(), false);
+        EditText key = field(c, "Revocable TV key (never a Home Assistant token)", store.tvKey(), true);
+        EditText pin = field(c, store.hasPin() ? "New guest/household PIN (blank = keep)" : "Set guest/household PIN", "", true);
+        pin.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        LinearLayout r = rowOf(c);
+        r.addView(button("Save", v -> {
+            store.save(n1.getText().toString(), n2.getText().toString(),
+                    h1.isChecked(), h2.isChecked(), sample.isChecked(),
+                    server.getText().toString(), key.getText().toString());
+            if (pin.getText().length() >= 4) store.setPin(pin.getText().toString());
+            status("Saved. Greeting: " + store.greetingName());
+            show("Home");
+        }));
+    }
+
+    /** Input Devices: real TV inputs from TvInputManager when the TV
+     *  exposes them, otherwise a labelled sample HDMI list. Switching uses
+     *  the standard passthrough-input intent; some TVs only allow source
+     *  switching from their own remote/source menu — then we say so. */
+    private void showInputDevices() {
+        LinearLayout c = card("Sources");
+        List<TvInputInfo> inputs = new ArrayList<>();
+        try {
+            TvInputManager tim = (TvInputManager) getSystemService(Context.TV_INPUT_SERVICE);
+            if (tim != null && tim.getTvInputList() != null) inputs = tim.getTvInputList();
+        } catch (Exception ignore) {}
+        if (inputs.isEmpty()) {
+            line(c, "Sample inputs — this TV did not expose its input list to the launcher.");
+            String[] sample = {"HDMI 1", "HDMI 2", "HDMI 3", "HDMI 4", "AV", "USB-C"};
+            LinearLayout tiles = rowOf(c);
+            for (String name : sample)
+                tiles.addView(tileButton("\u21C4\n" + name, v -> switchInput(null, name)));
+        } else {
+            line(c, "Inputs reported by this TV:");
+            LinearLayout tiles = rowOf(c);
+            for (TvInputInfo info : inputs) {
+                CharSequence label = info.loadLabel(this);
+                String name = label != null ? label.toString() : info.getId();
+                String id = info.getId();
+                tiles.addView(tileButton("\u21C4\n" + name, v -> switchInput(id, name)));
+            }
+        }
+        LinearLayout r = rowOf(c);
+        r.addView(button("TV source settings", v -> {
+            try {
+                startActivity(new Intent("android.settings.TV_INPUT_SETTINGS")
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (Exception e) {
+                status("This TV does not open source settings from apps — use the Source button on the TV remote.");
+            }
+        }));
+        r.addView(button("Close", v -> show("Home")));
+    }
+
+    private void switchInput(String inputId, String name) {
+        if (inputId != null) {
+            try {
+                Intent i = new Intent(Intent.ACTION_VIEW,
+                        TvContract.buildChannelUriForPassthroughInput(inputId));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+                status("Switching to " + name + "\u2026");
+                return;
+            } catch (Exception ignore) {}
+        }
+        status("Cannot switch to " + name + " from the launcher on this TV — "
+                + "use the Source/Input button on the TV remote, or connect the home server.");
+    }
+
+    /** Account: profile, who's home, guest state and sign-in status.
+     *  No passwords are held on the TV; real sign-in is via home server. */
+    private void showAccount() {
+        LinearLayout c = card("Account");
+        infoRow(c, "\u25C9", guest ? "Guest" : store.greetingName(),
+                guest ? "Guest mode is ON — nothing private is shown"
+                      : "Household profile \u00B7 " + (store.nobodyHome() ? "nobody home" : "home"));
+        infoRow(c, "\u2302", "Who's home",
+                guest ? "Hidden in guest mode"
+                      : (store.name1() + (store.home1() ? " \u00B7 home" : " \u00B7 away")
+                         + (store.name2().isEmpty() ? ""
+                            : "   " + store.name2() + (store.home2() ? " \u00B7 home" : " \u00B7 away"))));
+        boolean serverSet = !store.serverUrl().isEmpty();
+        infoRow(c, "\u26BF", "Sign-in",
+                serverSet ? "Home server set — account syncs from the server (no password on TV)"
+                          : "Sample account — connect the home server in Settings to sign in");
+        LinearLayout r = rowOf(c);
+        r.addView(button(guest ? "I live here — unlock" : "Guest mode", v -> show("Guest")));
+        if (!guest) r.addView(button("Settings", v -> show("Settings")));
+        r.addView(button("Input devices", v -> show("Input")));
+        r.addView(button("Back home", v -> show("Home")));
+    }
+
+    private void showGuest() {
+        LinearLayout c = card(guest ? "Guest mode is ON" : "Guest mode");
+        line(c, "Guests get apps, casting, cricket, news. No names, calendar, lights, or Jarvis control.");
+        line(c, "One-time guest PINs are approved on the owner's phone via the home server (planned).");
+        EditText pin = field(c, "Household PIN", "", true);
+        pin.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        LinearLayout r = rowOf(c);
+        r.addView(button(guest ? "I live here — unlock" : "Turn guest mode on", v -> {
+            if (!guest) { guest = true; buildNav(); show("Home"); status("Guest mode on"); return; }
+            if (System.currentTimeMillis() < pinLockUntil) { status("Locked — wait a few minutes."); return; }
+            if (store.checkPin(pin.getText().toString())) {
+                guest = false; pinTries = 0; buildNav(); show("Home"); status("Welcome home");
+            } else if (++pinTries >= 3) {
+                pinLockUntil = System.currentTimeMillis() + 5 * 60000;
+                pinTries = 0; status("Three wrong PINs — locked 5 minutes.");
+            } else status("Wrong PIN (" + pinTries + "/3)");
+        }));
+    }
+
+
+    // ================= Jarvis voice commands =================
+    // Orb tap / "Jarvis mic" -> SpeechRecognizer -> VoiceCommandParser ->
+    // launch app / search / screen / lights / music / guest / wallpaper.
+    // No mic permission or no recognizer -> Jarvis screen with typed box +
+    // command chips (fallback, never a dead end).
+
+    private void startListening() {
+        if (Build.VERSION.SDK_INT >= 23
+                && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                        != PackageManager.PERMISSION_GRANTED) {
+            status("Jarvis needs microphone permission…");
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+            return;
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            fallbackToChips("No speech recognizer on this TV — type or tap a command:");
+            return;
+        }
+        try {
+            if (recognizer == null) {
+                recognizer = SpeechRecognizer.createSpeechRecognizer(this);
+                recognizer.setRecognitionListener(new RecognitionListener() {
+                    @Override public void onReadyForSpeech(Bundle p) {
+                        listening = true;
+                        if (orb != null) orb.setListening(true);
+                        status("Listening… say \"open YouTube\"");
+                    }
+                    @Override public void onBeginningOfSpeech() {
+                        if (orb != null) orb.setListening(true);
+                    }
+                    @Override public void onRmsChanged(float rms) {
+                        if (orb != null) orb.setLevel(rms);
+                    }
+                    @Override public void onBufferReceived(byte[] b) {}
+                    @Override public void onEndOfSpeech() { stopListeningUi(); }
+                    @Override public void onError(int error) {
+                        stopListeningUi();
+                        if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS)
+                            fallbackToChips("Microphone permission denied — type or tap a command:");
+                        else if (error == SpeechRecognizer.ERROR_NO_MATCH
+                                || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
+                            reply("I didn't catch that. Try \"open YouTube\" or tap a command.");
+                        else
+                            reply("Voice is unavailable right now. Tap a command instead.");
+                        if (error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS
+                                && !screen.equals("Jarvis")) show("Jarvis");
+                    }
+                    @Override public void onResults(Bundle results) {
+                        stopListeningUi();
+                        ArrayList<String> heard = results.getStringArrayList(
+                                SpeechRecognizer.RESULTS_RECOGNITION);
+                        if (heard == null || heard.isEmpty()) {
+                            reply("I didn't catch that. Try \"open YouTube\".");
+                            return;
+                        }
+                        status("Heard: \"" + heard.get(0) + "\"");
+                        handleCommand(heard.get(0), "voice");
+                    }
+                    @Override public void onPartialResults(Bundle partial) {
+                        ArrayList<String> heard = partial.getStringArrayList(
+                                SpeechRecognizer.RESULTS_RECOGNITION);
+                        if (heard != null && !heard.isEmpty())
+                            status("Listening… \"" + heard.get(0) + "\"");
+                    }
+                    @Override public void onEvent(int type, Bundle params) {}
+                });
+            }
+            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE,
+                    assistant.language().equals("hi") ? "hi-IN" : "en-IN");
+            intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+            intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+            intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Say: open YouTube");
+            recognizer.cancel();
+            recognizer.startListening(intent);
+        } catch (Exception e) {
+            stopListeningUi();
+            fallbackToChips("Voice could not start — type or tap a command:");
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode,
+            String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQ_MIC) return;
+        if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED)
+            startListening();
+        else
+            fallbackToChips("Microphone permission denied — type or tap a command:");
+    }
+
+    private void stopListeningUi() {
+        listening = false;
+        if (orb != null) orb.setListening(false);
+    }
+
+    private void stopListening() {
+        stopListeningUi();
+        if (recognizer != null) {
+            try { recognizer.stopListening(); } catch (Exception ignore) {}
+        }
+    }
+
+    private void fallbackToChips(String reason) {
+        stopListeningUi();
+        show(guest ? "Guest" : "Jarvis");
+        status(reason);
+        speak("Microphone is off. Type or tap a command.");
+    }
+
+    private void speak(String text) { speak(text, VoiceCommandParser.Lang.EN); }
+
+    private void speak(String text, VoiceCommandParser.Lang lang) {
+        if (ttsReady && tts != null) {
+            Locale loc = lang == VoiceCommandParser.Lang.HI
+                    ? new Locale("hi", "IN") : new Locale("en", "IN");
+            int r = tts.setLanguage(loc);
+            if (r == TextToSpeech.LANG_MISSING_DATA
+                    || r == TextToSpeech.LANG_NOT_SUPPORTED)
+                tts.setLanguage(new Locale("en", "IN"));
+            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis");
+        }
+    }
+
+    /** Status line + spoken reply. */
+    private void reply(String text) {
+        status("Jarvis: " + text);
+        speak(text);
+    }
+
+    /** Execute one voice/typed/chip command. */
+    void handleCommand(String raw) { handleCommand(raw, "text"); }
+
+    void handleCommand(String raw, String source) {
+        String low = raw == null ? "" : raw.toLowerCase(Locale.ENGLISH);
+        if (low.contains("theme")) {
+            Theme t = Theme.match(low.replace("theme", "").replace("change", "")
+                    .replace("to", "").replace("apply", "").trim());
+            if (t != null) { reply("Theme: " + t.name); applyTheme(t); return; }
+            show("Themes"); reply("Pick a theme."); return;
+        }
+        if (low.contains("wallpaper")) { show("Wallpaper"); reply("Wallpaper."); return; }
+        if (low.contains("source") || low.contains("hdmi")) { show("Input"); reply("Sources."); return; }
+        VoiceCommandParser.Command c = VoiceCommandParser.parse(raw);
+        // One shared memory: voice, text and chips all land in the same log.
+        assistant.logTurn(source, c.lang.name().toLowerCase(Locale.ENGLISH), raw);
+        boolean privateCmd = c.type == VoiceCommandParser.Type.REMEMBER
+                || c.type == VoiceCommandParser.Type.FORGET
+                || c.type == VoiceCommandParser.Type.MORNING_BRIEF
+                || c.type == VoiceCommandParser.Type.DAY
+                || c.type == VoiceCommandParser.Type.HOUSE_CHECK
+                || c.type == VoiceCommandParser.Type.APPROVAL
+                || c.type == VoiceCommandParser.Type.BUILD_REQUEST
+                || c.type == VoiceCommandParser.Type.MEMORY_ZOOM;
+        if (guest && privateCmd) {
+            reply("That is not available in guest mode.");
+            return;
+        }
+        switch (c.type) {
+            case STOP:
+                stopJarvis();
+                break;
+            case REMEMBER:
+                assistant.addMemory(c.target, c.query);
+                serverPost("/tv/memory", "{\"kind\":\"" + c.target
+                        + "\",\"text\":" + JSONObject.quote(c.query) + "}");
+                reply(c.lang == VoiceCommandParser.Lang.EN
+                        ? "Remembered: " + c.query
+                        : "Yaad kar liya: " + c.query);
+                break;
+            case FORGET: {
+                int n = assistant.forget(c.query);
+                serverPost("/tv/memory/forget",
+                        "{\"text\":" + JSONObject.quote(c.query) + "}");
+                reply(n > 0 ? "Forgotten (" + n + ")."
+                        : "I had nothing matching that in memory.");
+                break;
+            }
+            case MEMORY_ZOOM:
+                memoryZoom = true;
+                show("Memory");
+                reply("Memory map, zoomed in.");
+                break;
+            case MORNING_BRIEF:
+                show("Brief");
+                speak(briefText(), c.lang);
+                status("Jarvis: morning brief");
+                break;
+            case DAY:
+                show("Day");
+                reply("Your day" + (store.serverUrl().isEmpty()
+                        ? " (sample until the home server is connected)." : "."));
+                break;
+            case HOUSE_CHECK:
+                show("Checks");
+                runHouseCheck(true);
+                break;
+            case APPROVAL:
+                // Asks first: queue it, phone decides, TV never executes.
+                assistant.requestApproval(c.target, c.query);
+                serverPost("/tv/approvals", "{\"action\":\"" + c.target
+                        + "\",\"detail\":" + JSONObject.quote(c.query) + "}");
+                show("Approvals");
+                reply("I will ask on your phone first. Nothing done yet.");
+                break;
+            case BUILD_REQUEST:
+                if (c.query.isEmpty()) {
+                    show("Build");
+                    reply("Tell me the feature, and I will plan it for your approval.");
+                } else {
+                    queueBuild(c.query);
+                    show("Build");
+                    reply("Planned: " + c.query
+                            + ". Approve on your phone, then it builds and tests.");
+                }
+                break;
+            case HOME:
+                show("Home");
+                reply("Home.");
+                break;
+            case WEATHER:
+                show("Home");
+                reply(store.place() + ": " + condText + ", " + tempText + ".");
+                break;
+            case HELP:
+                show(guest ? "Guest" : "Jarvis");
+                reply("Say open YouTube, open Netflix, play Arijit Singh songs, "
+                        + "watch RRR on Netflix, weather, go home, or close YouTube.");
+                break;
+            case OPEN_APP:
+                openApp(c.target);
+                break;
+            case PLAY_SEARCH: {
+                String svc = c.service.isEmpty()
+                        ? (findPackage("spotify") != null ? "spotify" : "youtube")
+                        : c.service;
+                searchInService(svc, c.query, "Playing " + titleCase(c.query) + " on "
+                        + displayName(svc) + ".");
+                break;
+            }
+            case WATCH_TITLE:
+                // Netflix/Prime expose search, not guaranteed autoplay:
+                // open the title search inside the app, user picks the result.
+                searchInService(c.service, c.query,
+                        "Opening " + titleCase(c.query) + " search on "
+                                + displayName(c.service) + ".");
+                break;
+            case CLOSE_APP:
+                closeApp(c.target);
+                break;
+            case SCREEN:
+                if (guest && !c.target.equals("Music") && !c.target.equals("Cricket")
+                        && !c.target.equals("News") && !c.target.equals("Media Wall")
+                        && !c.target.equals("Guest")) {
+                    reply(c.target + " is not available in guest mode.");
+                } else {
+                    show(c.target);
+                    reply(c.target + ".");
+                }
+                break;
+            case LIGHTS:
+                if (guest) { reply("Lights are not available in guest mode."); break; }
+                serverPost("/tv/lights", "{\"action\":\"" + c.target + "\"}");
+                show("Lights");
+                reply("Lights " + c.target + "."
+                        + (store.serverUrl().isEmpty() ? " Sample only, no home server yet." : ""));
+                break;
+            case MUSIC:
+                serverPost("/tv/music", "{\"action\":\"" + c.target + "\"}");
+                show("Music");
+                reply(c.target.equals("play") ? "Playing music."
+                        : c.target.equals("pause") ? "Music paused." : "Next track.");
+                break;
+            case GUEST_ON:
+                guest = true; buildNav(); show("Home");
+                reply("Guest mode on.");
+                break;
+            case GUEST_OFF:
+                show("Guest");
+                reply("Enter the household PIN to leave guest mode.");
+                break;
+            case WALLPAPER_NEXT:
+                if (wallpaper != null) wallpaper.next();
+                reply("Next wallpaper.");
+                break;
+            case GOOD_NIGHT:
+                serverPost("/tv/scene", "{\"ask\":\"good night\"}");
+                reply("Good night.");
+                break;
+            default:
+                show(guest ? "Guest" : "Jarvis");
+                reply("I didn't understand \"" + raw + "\". Try open YouTube, "
+                        + "play Arijit Singh songs, or weather.");
+        }
+    }
+
+    private static String titleCase(String s) {
+        if (s.equals("rrr")) return "RRR";
+        StringBuilder out = new StringBuilder();
+        for (String w : s.split(" ")) {
+            if (w.isEmpty()) continue;
+            if (out.length() > 0) out.append(' ');
+            out.append(Character.toUpperCase(w.charAt(0))).append(w.substring(1));
+        }
+        return out.toString();
+    }
+
+    private static String displayName(String key) {
+        switch (key) {
+            case "youtube": return "YouTube";
+            case "netflix": return "Netflix";
+            case "prime": return "Prime Video";
+            case "hotstar": return "Hotstar";
+            case "disney": return "Disney+";
+            case "spotify": return "Spotify";
+            default: return titleCase(key);
+        }
+    }
+
+    /** Known TV/phone packages for common apps, best first. */
+    private static String[] knownPackages(String target) {
+        switch (VoiceCommandParser.normalize(target)) {
+            case "youtube": case "you tube":
+                return new String[]{"com.google.android.youtube.tv", "com.google.android.youtube"};
+            case "netflix":
+                return new String[]{"com.netflix.ninja", "com.netflix.mediaclient"};
+            case "prime": case "prime video": case "amazon prime": case "amazon prime video":
+                return new String[]{"com.amazon.amazonvideo.livingroom",
+                        "com.amazon.avod.thirdpartyclient", "com.amazon.avod"};
+            case "hotstar": case "disney hotstar":
+                return new String[]{"in.startv.hotstar", "com.hotstar.android"};
+            case "disney": case "disney plus":
+                return new String[]{"com.disney.disneyplus", "in.startv.hotstar"};
+            case "spotify":
+                return new String[]{"com.spotify.tv.android", "com.spotify.music"};
+            case "plex": return new String[]{"com.plexapp.android"};
+            case "vlc": return new String[]{"org.videolan.vlc"};
+            case "chrome": return new String[]{"com.android.chrome"};
+            case "play store": case "google play": case "google play store":
+                return new String[]{"com.android.vending"};
+            case "settings": case "android settings":
+                return new String[]{"com.android.tv.settings", "com.android.settings"};
+            case "jiocinema": case "jio cinema":
+                return new String[]{"com.jio.media.ondemand", "com.jio.jioplay.tv"};
+            case "zee5": return new String[]{"com.zee5.aosp", "com.graymatrix.did"};
+            case "sonyliv": case "sony liv":
+                return new String[]{"com.sonyliv", "com.sony.sonyliv"};
+            default: return new String[0];
+        }
+    }
+
+    private boolean packageExists(String pkg) {
+        try { getPackageManager().getPackageInfo(pkg, 0); return true; }
+        catch (Exception e) { return false; }
+    }
+
+    /**
+     * Resolve a spoken app name to an installed package: known aliases
+     * first, then any installed launcher/leanback app by label or package.
+     * Returns null when the app is not installed (or not visible — the
+     * manifest <queries> block in docs/README-AVAN.md fixes visibility).
+     */
+    private String findPackage(String target) {
+        String want = VoiceCommandParser.normalize(target);
+        for (String pkg : knownPackages(want))
+            if (packageExists(pkg)) return pkg;
+        PackageManager pm = getPackageManager();
+        List<ResolveInfo> all = new ArrayList<>();
+        all.addAll(pm.queryIntentActivities(
+                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER), 0));
+        all.addAll(pm.queryIntentActivities(
+                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0));
+        String containsMatch = null;
+        for (ResolveInfo ri : all) {
+            String pkg = ri.activityInfo.packageName;
+            if (pkg.equals(getPackageName())) continue;
+            String label = VoiceCommandParser.normalize(ri.loadLabel(pm).toString());
+            if (label.equals(want)) return pkg;
+            if (containsMatch == null && (label.contains(want) || want.contains(label)
+                    || pkg.toLowerCase(Locale.ENGLISH).contains(want.replace(" ", ""))))
+                containsMatch = pkg;
+        }
+        return containsMatch;
+    }
+
+    private boolean guestBlocked(String target, String pkg) {
+        if (!guest) return false;
+        String t = VoiceCommandParser.normalize(target);
+        return t.contains("settings") || t.contains("play store")
+                || (pkg != null && (pkg.contains("settings") || pkg.contains("vending")));
+    }
+
+    private void openApp(String target) {
+        String name = displayName(VoiceCommandParser.serviceKey(target).isEmpty()
+                ? target : VoiceCommandParser.serviceKey(target));
+        if (VoiceCommandParser.normalize(target).equals("settings")) {
+            if (guest) { reply("Settings is not available in guest mode."); return; }
+            try {
+                startActivity(new Intent(Settings.ACTION_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                reply("Opening Settings.");
+            } catch (Exception e) { show("Settings"); reply("Settings."); }
+            return;
+        }
+        String pkg = findPackage(target);
+        if (guestBlocked(target, pkg)) {
+            reply(name + " is not available in guest mode.");
+            return;
+        }
+        if (pkg == null) {
+            show("Media Wall");
+            reply(name + " is not installed on this TV. Here are your apps.");
+            return;
+        }
+        Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
+        if (launch == null) {
+            // Leanback-only apps sometimes need the leanback launcher intent.
+            launch = new Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER).setPackage(pkg);
+        }
+        try {
+            startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            reply("Opening " + name + ".");
+        } catch (Exception e) {
+            show("Media Wall");
+            reply("Could not open " + name + ". Here are your apps.");
+        }
+    }
+
+    /** Open a search inside YouTube/Spotify/Netflix/Prime/Hotstar/Disney+. */
+    private void searchInService(String service, String query, String spoken) {
+        String pkg = findPackage(service);
+        String url;
+        switch (service) {
+            case "youtube":
+                url = "https://www.youtube.com/results?search_query=" + Uri.encode(query); break;
+            case "spotify":
+                url = "spotify:search:" + Uri.encode(query); break;
+            case "netflix":
+                url = "https://www.netflix.com/search?q=" + Uri.encode(query); break;
+            case "prime":
+                url = "https://www.primevideo.com/search/ref=atv_nb_sr?phrase="
+                        + Uri.encode(query); break;
+            case "hotstar":
+                url = "https://www.hotstar.com/in/search?q=" + Uri.encode(query); break;
+            case "disney":
+                url = "https://www.disneyplus.com/search?q=" + Uri.encode(query); break;
+            default:
+                openApp(service); return;
+        }
+        if (pkg == null) {
+            show("Media Wall");
+            reply(displayName(service) + " is not installed on this TV. Here are your apps.");
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                .setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(intent);
+            reply(spoken);
+        } catch (Exception e) {
+            // App present but rejected the deep link: open the app itself.
+            try {
+                Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
+                if (launch != null) {
+                    startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    reply("Opening " + displayName(service) + " — search for "
+                            + titleCase(query) + " there.");
+                    return;
+                }
+            } catch (Exception ignore) {}
+            reply("Could not open " + displayName(service) + " search.");
+        }
+    }
+
+    /**
+     * "Close YouTube": honest Android limit — a launcher cannot force-close
+     * another app's foreground process without accessibility/device-admin.
+     * What it can do: killBackgroundProcesses (needs the
+     * KILL_BACKGROUND_PROCESSES permission) and return home, which is
+     * exactly the state the named app is in while Jarvis is listening.
+     */
+    private void closeApp(String target) {
+        String name = displayName(VoiceCommandParser.serviceKey(target).isEmpty()
+                ? target : VoiceCommandParser.serviceKey(target));
+        String pkg = findPackage(target);
+        show("Home");
+        if (pkg == null) {
+            reply(name + " is not installed, so there is nothing to close. Home.");
+            return;
+        }
+        try {
+            ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+            if (am != null) am.killBackgroundProcesses(pkg);
+        } catch (Exception ignore) {}
+        status("Jarvis: closed " + name + " in the background and returned home. "
+                + "Android does not let a launcher force-close a foreground app.");
+        speak("Closed " + name + ". Home.");
+    }
+
+
+    // ================= assistant checks / brief / control =================
+
+    private final Runnable assistantTick = new Runnable() {
+        @Override public void run() {
+            // 30-minute house checks + morning brief, while the launcher
+            // process runs. The home server does the real 24/7 job.
+            if (assistant.checksEnabled()
+                    && System.currentTimeMillis() - assistant.lastCheckAt()
+                            >= assistant.checkIntervalMinutes() * 60000L)
+                runHouseCheck(false);
+            maybeMorningBrief();
+            pollSideNote();
+            handler.postDelayed(this, 60000);
+        }
+    };
+
+    private void scheduleAssistantChecks() {
+        handler.postDelayed(assistantTick, 60000);
+    }
+
+    private void maybeMorningBrief() {
+        if (!assistant.briefEnabled() || guest) return;
+        String now = new java.text.SimpleDateFormat("HH:mm", Locale.ENGLISH)
+                .format(new java.util.Date());
+        String today = new java.text.SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH)
+                .format(new java.util.Date());
+        if (now.equals(assistant.briefTime())
+                && !today.equals(assistant.lastBriefDay())) {
+            assistant.markBriefShown(today);
+            show("Brief");
+            speak(briefText());
+        }
+    }
+
+    /**
+     * Doors/leaks/internet check. Silent unless it matters: with no
+     * server (sample) or an all-quiet reply, nothing is spoken and the
+     * screen does not change. A server alert is shown + spoken once.
+     */
+    private void runHouseCheck(boolean manual) {
+        String base = store.serverUrl();
+        if (base.isEmpty()) {
+            assistant.recordCheck("");
+            if (manual) reply("House check (sample): doors, leaks and "
+                    + "internet all quiet. Connect the home server for real sensors.");
+            return;
+        }
+        new Thread(() -> {
+            String alert = "";
+            try {
+                HttpURLConnection c = (HttpURLConnection)
+                        new URL(base + "/tv/checks/status").openConnection();
+                c.setConnectTimeout(6000); c.setReadTimeout(6000);
+                if (!store.tvKey().isEmpty())
+                    c.setRequestProperty("Authorization", "Bearer " + store.tvKey());
+                BufferedReader r = new BufferedReader(
+                        new InputStreamReader(c.getInputStream()));
+                StringBuilder sb = new StringBuilder(); String line;
+                while ((line = r.readLine()) != null) sb.append(line);
+                r.close();
+                JSONObject o = new JSONObject(sb.toString());
+                JSONArray alerts = o.optJSONArray("alerts");
+                if (alerts != null && alerts.length() > 0) {
+                    StringBuilder a = new StringBuilder();
+                    for (int i = 0; i < alerts.length(); i++) {
+                        if (a.length() > 0) a.append("; ");
+                        a.append(alerts.optString(i));
+                    }
+                    alert = a.toString();
+                }
+            } catch (Exception e) {
+                if (assistant.checkInternet())
+                    alert = "internet/home server unreachable";
+            }
+            final String found = alert;
+            runOnUiThread(() -> {
+                assistant.recordCheck(found);
+                if (!found.isEmpty()) {
+                    status("House check alert: " + found);
+                    speak("House check: " + found);
+                } else if (manual) {
+                    reply("House check: all quiet.");
+                }
+                if (screen.equals("Checks")) show("Checks");
+            });
+        }).start();
+    }
+
+    /** Side note can also be pushed by the home server; poll once a
+     *  minute alongside the checks. No server = control website only. */
+    private void pollSideNote() {
+        String base = store.serverUrl();
+        if (base.isEmpty()) return;
+        new Thread(() -> {
+            try {
+                HttpURLConnection c = (HttpURLConnection)
+                        new URL(base + "/tv/note").openConnection();
+                c.setConnectTimeout(5000); c.setReadTimeout(5000);
+                if (!store.tvKey().isEmpty())
+                    c.setRequestProperty("Authorization", "Bearer " + store.tvKey());
+                BufferedReader r = new BufferedReader(
+                        new InputStreamReader(c.getInputStream()));
+                StringBuilder sb = new StringBuilder(); String line;
+                while ((line = r.readLine()) != null) sb.append(line);
+                r.close();
+                JSONObject o = new JSONObject(sb.toString());
+                runOnUiThread(() -> {
+                    assistant.setSideNote(o.optString("title", "Side note"),
+                            o.optString("text", ""), o.optBoolean("visible", false),
+                            o.optLong("expiresAt", 0));
+                    if (screen.equals("Home")) updateSideNote();
+                });
+            } catch (Exception ignore) { /* keep last note */ }
+        }).start();
+    }
+
+    // ---- companion control website (phone/PC, same Wi-Fi) -------------
+
+    private String controlAddress() {
+        String ip = ControlServer.localIp();
+        return (ip.isEmpty() ? "<TV-IP>" : ip) + ":" + ControlServer.PORT;
+    }
+
+    private void startControlServer() {
+        controlServer = new ControlServer(new ControlServer.Host() {
+            @Override public String stateJson() { return controlStateJson(); }
+            @Override public boolean apply(String path, JSONObject body) {
+                // UI work must run on the main thread; report accepted.
+                handler.post(() -> applyControl(path, body));
+                return true;
+            }
+            @Override public String requiredKey() { return store.tvKey(); }
+            @Override public String controlHtml() {
+                try (java.io.InputStream in = getAssets().open("control.html")) {
+                    java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                    byte[] buf = new byte[8192]; int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    return out.toString("UTF-8");
+                } catch (Exception e) {
+                    return "<html><body><h1>My TV Home control</h1>"
+                            + "<p>control.html asset missing.</p></body></html>";
+                }
+            }
+        });
+        controlServer.start();
+    }
+
+    private String controlStateJson() {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("screen", screen);
+            o.put("guest", guest);
+            o.put("greeting", store.greetingName());
+            o.put("weather", condText + " " + tempText);
+            o.put("place", store.place());
+            o.put("sample", store.sampleData());
+            o.put("language", assistant.language());
+            JSONObject note = new JSONObject();
+            note.put("title", assistant.sideNoteTitle());
+            note.put("text", assistant.sideNoteText());
+            note.put("visible", assistant.sideNoteVisible());
+            o.put("note", note);
+            JSONObject checks = new JSONObject(checksJson());
+            checks.put("lastCheckAt", assistant.lastCheckAt());
+            checks.put("lastAlert", assistant.lastAlert());
+            o.put("checks", checks);
+            o.put("briefEnabled", assistant.briefEnabled());
+            o.put("briefTime", assistant.briefTime());
+            o.put("approvalsPending", assistant.approvals().size());
+            o.put("buildQueue", assistant.buildQueue().size());
+            JSONArray mem = new JSONArray();
+            for (JSONObject e : assistant.memory()) mem.put(e);
+            o.put("memory", mem);
+        } catch (Exception ignore) {}
+        return o.toString();
+    }
+
+    /** Apply one control-website action on the UI thread. */
+    private void applyControl(String path, JSONObject b) {
+        switch (path) {
+            case "/api/note":
+                assistant.setSideNote(b.optString("title", "Side note"),
+                        b.optString("text", ""), b.optBoolean("visible", true),
+                        b.optLong("expiresAt", 0));
+                if (screen.equals("Home")) updateSideNote();
+                status("Side note updated from control website.");
+                break;
+            case "/api/note/clear":
+                assistant.clearSideNote();
+                if (screen.equals("Home")) updateSideNote();
+                break;
+            case "/api/command":
+                handleCommand(b.optString("command", ""), "text");
+                break;
+            case "/api/wallpaper/next":
+                if (wallpaper != null) wallpaper.next();
+                status("Next wallpaper (control website).");
+                break;
+            case "/api/guest":
+                guest = b.optBoolean("on", true);
+                buildNav(); show("Home");
+                status("Guest mode " + (guest ? "on" : "off") + " (control website).");
+                break;
+            case "/api/lights":
+                serverPost("/tv/lights", b.toString());
+                show("Lights");
+                status("Lights " + b.optString("action", "") + " (control website).");
+                break;
+            case "/api/music":
+                serverPost("/tv/music", b.toString());
+                show("Music");
+                status("Music " + b.optString("action", "") + " (control website).");
+                break;
+            case "/api/screen":
+                show(b.optString("screen", "Home"));
+                break;
+            case "/api/memory/add":
+                assistant.addMemory(b.optString("kind", "fact"), b.optString("text", ""));
+                if (screen.equals("Memory")) show("Memory");
+                break;
+            case "/api/memory/delete":
+                assistant.deleteMemory(b.optInt("index", -1));
+                if (screen.equals("Memory")) show("Memory");
+                break;
+            case "/api/settings":
+                if (b.has("language")) assistant.setLanguage(b.optString("language"));
+                if (b.has("briefEnabled") || b.has("briefTime"))
+                    assistant.saveBrief(b.optBoolean("briefEnabled", assistant.briefEnabled()),
+                            b.optString("briefTime", assistant.briefTime()));
+                if (b.has("checksEnabled"))
+                    assistant.saveChecks(b.optBoolean("checksEnabled"),
+                            b.optBoolean("doors", assistant.checkDoors()),
+                            b.optBoolean("leaks", assistant.checkLeaks()),
+                            b.optBoolean("internet", assistant.checkInternet()));
+                status("Settings updated from control website.");
+                break;
+            default:
+                status("Unknown control action: " + path);
+        }
+    }
+
+    private void status(String s) { statusLine.setText(s); }
+
+    /** Real MP4 loop if present, else the animated canvas loop. */
+    private void setWeatherLoop(String condition) {
+        weatherBg.setCondition(condition);
+        File mp4 = new File("/sdcard/MyTVHome/weather/" + condition + ".mp4");
+        if (mp4.exists()) {
+            videoBg.setVisibility(View.VISIBLE);
+            videoBg.setVideoPath(mp4.getAbsolutePath());
+            videoBg.setOnPreparedListener(mp -> { mp.setLooping(true); mp.setVolume(0f, 0f); videoBg.start(); });
+            videoBg.setOnErrorListener((mp, what, extra) -> { videoBg.setVisibility(View.GONE); return true; });
+        } else {
+            videoBg.stopPlayback();
+            videoBg.setVisibility(View.GONE);
+        }
+        status("Weather loop: " + condition + (mp4.exists() ? " (MP4)" : " (animated placeholder)"));
+    }
+
+    private void fetchWeather() {
+        new Thread(() -> {
+            try {
+                String url = "https://api.open-meteo.com/v1/forecast?latitude=14.62&longitude=74.84"
+                        + "&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&daily=sunrise,sunset&timezone=Asia%2FKolkata";
+                HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                c.setConnectTimeout(8000); c.setReadTimeout(8000);
+                BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream()));
+                StringBuilder sb = new StringBuilder(); String line;
+                while ((line = r.readLine()) != null) sb.append(line);
+                r.close();
+                JSONObject cur = new JSONObject(sb.toString()).getJSONObject("current");
+                int t = (int) Math.round(cur.getDouble("temperature_2m"));
+                int code = cur.getInt("weather_code");
+                int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+                String cond = code == 0 ? (hour >= 19 || hour < 6 ? "night" : "clear")
+                        : code <= 3 ? "cloudy" : code == 45 || code == 48 ? "fog"
+                        : code >= 71 && code <= 77 ? "snow" : code >= 95 ? "storm" : "rain";
+                runOnUiThread(() -> {
+                    tempText = t + "°C";
+                    try {
+                        weatherDetail = "Feels " + Math.round(cur.getDouble("apparent_temperature"))
+                                + "° · humidity " + cur.getInt("relative_humidity_2m")
+                                + "% · wind " + Math.round(cur.getDouble("wind_speed_10m")) + " km/h";
+                    } catch (Exception ignore) {}
+                    condText = cond.substring(0, 1).toUpperCase(Locale.ENGLISH) + cond.substring(1);
+                    setWeatherLoop(cond);
+                    updateGreeting();
+                    if (onHome()) show("Home"); // Today weather becomes real
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> { condText = "Weather offline"; updateGreeting(); });
+            }
+        }).start();
+    }
+
+    /** Fire-and-forget call to the home server. The server checks the TV key
+     *  and decides what is allowed; the TV itself holds no house secrets. */
+    private void serverPost(String path, String json) {
+        String base = store.serverUrl();
+        if (base.isEmpty()) return;
+        new Thread(() -> {
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(base + path).openConnection();
+                c.setRequestMethod("POST");
+                c.setConnectTimeout(6000); c.setReadTimeout(6000);
+                c.setRequestProperty("Content-Type", "application/json");
+                if (!store.tvKey().isEmpty())
+                    c.setRequestProperty("Authorization", "Bearer " + store.tvKey());
+                c.setDoOutput(true);
+                OutputStream os = c.getOutputStream();
+                os.write(json.getBytes(StandardCharsets.UTF_8));
+                os.close();
+                c.getResponseCode();
+                c.disconnect();
+            } catch (Exception ignore) { /* sample/offline: UI already responded */ }
+        }).start();
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        stopListening();
+        if (videoBg != null && videoBg.isPlaying()) videoBg.pause();
+    }
+    @Override protected void onResume() {
+        super.onResume();
+        updateGreeting();
+        if (videoBg != null && videoBg.getVisibility() == View.VISIBLE) videoBg.start();
+    }
+}
