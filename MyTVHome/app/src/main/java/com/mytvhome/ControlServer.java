@@ -12,6 +12,9 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
+import java.security.SecureRandom;
 
 /**
  * Companion control website server: phone/PC on the same Wi-Fi opens
@@ -27,6 +30,10 @@ import java.util.Collections;
  */
 public class ControlServer {
     public static final int PORT = 8771;
+    private static final SecureRandom RNG = new SecureRandom();
+    public static final String PIN = String.format("%04d", RNG.nextInt(10000));
+    private final Set<String> paired = Collections.synchronizedSet(new HashSet<>());
+    private int pairFails; private long pairLockUntil;
 
     public interface Host {
         String stateJson();
@@ -103,6 +110,19 @@ public class ControlServer {
             } else if (path.equals("/") || path.equals("/index.html")
                     || path.equals("/control.html")) {
                 respond(out, 200, "text/html; charset=utf-8", host.controlHtml());
+            } else if (path.equals("/api/pair") && method.equals("POST")) {
+                JSONObject json; try { json = new JSONObject(body.toString()); } catch (Exception e) { json = new JSONObject(); }
+                if (System.currentTimeMillis() < pairLockUntil) {
+                    respond(out, 429, "application/json", "{\"ok\":false,\"error\":\"wait\"}");
+                } else if (PIN.equals(json.optString("pin"))) {
+                    pairFails = 0;
+                    String token = Long.toHexString(RNG.nextLong()) + Long.toHexString(RNG.nextLong());
+                    paired.add(token);
+                    respond(out, 200, "application/json", "{\"ok\":true,\"token\":\"" + token + "\"}");
+                } else {
+                    if (++pairFails >= 5) { pairLockUntil = System.currentTimeMillis() + 60000; pairFails = 0; }
+                    respond(out, 401, "application/json", "{\"ok\":false,\"error\":\"wrong PIN\"}");
+                }
             } else if (path.startsWith("/api/")) {
                 if (!keyOk(auth)) {
                     respond(out, 401, "application/json",
@@ -130,9 +150,10 @@ public class ControlServer {
     }
 
     private boolean keyOk(String auth) {
+        String a = auth.startsWith("Bearer ") ? auth.substring(7) : auth;
+        if (paired.contains(a)) return true;
         String key = host.requiredKey();
-        if (key == null || key.isEmpty()) return true; // LAN-only, see class note
-        return auth.equals(key) || auth.equals("Bearer " + key);
+        return key != null && !key.isEmpty() && a.equals(key);
     }
 
     private void respond(OutputStream out, int code, String type, String body)

@@ -1461,10 +1461,25 @@ public class AvanHomeActivity extends Activity {
                     + " (auto detects English/Hindi/Hinglish per command)");
         });
         langRow.addView(langBtn);
-        line(c, "Control from phone/PC: open http://" + controlAddress()
-                + " on the same Wi-Fi (companion website: side note, "
-                + "wallpaper, lights/music, guest, Jarvis, settings). "
-                + "Set a TV key above to require it; never port-forward this.");
+        line(c, "Easy control: scan this QR with phone camera (same Wi-Fi). "
+                + "It opens the smart remote + all controls and pairs by itself. "
+                + "PC: open http://" + controlAddress() + " and enter PIN "
+                + ControlServer.PIN + ". Never port-forward this.");
+        try {
+            String url = "http://" + controlAddress() + "/?pin=" + ControlServer.PIN;
+            com.google.zxing.common.BitMatrix m = new com.google.zxing.MultiFormatWriter()
+                    .encode(url, com.google.zxing.BarcodeFormat.QR_CODE, 440, 440);
+            android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(
+                    440, 440, android.graphics.Bitmap.Config.ARGB_8888);
+            for (int x = 0; x < 440; x++) for (int y = 0; y < 440; y++)
+                bmp.setPixel(x, y, m.get(x, y) ? android.graphics.Color.BLACK : android.graphics.Color.WHITE);
+            android.widget.ImageView qr = new android.widget.ImageView(this);
+            qr.setImageBitmap(bmp); qr.setBackgroundColor(android.graphics.Color.WHITE);
+            int q = dp(220);
+            qr.setLayoutParams(new LinearLayout.LayoutParams(q, q));
+            c.addView(qr);
+        } catch (Exception ignore) {}
+        line(c, "PIN: " + ControlServer.PIN);
         LinearLayout r = rowOf(c);
         r.addView(button("Save", v -> {
             assistant.saveChecks(on.isChecked(), doors.isChecked(),

@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TV Remote — My TV Home</title>
 <style>
@@ -60,8 +62,10 @@
   <div class="sub">Control the TV launcher from your phone or PC on the same Wi-Fi:
     side note, wallpaper, lights, music, guest mode, Jarvis commands, memory and settings.</div>
   <div id="state" style="margin-top:12px"></div>
-  <label for="key">TV key (only if you set one in TV Settings)</label>
-  <input id="key" type="password" placeholder="Leave blank if no key is set" autocomplete="off">
+  <label for="pin">PIN shown on TV (QR scan fills this automatically)</label>
+  <div style="display:flex;gap:8px"><input id="pin" inputmode="numeric" maxlength="4" placeholder="4-digit PIN" autocomplete="off">
+  <button onclick="pair()">Connect</button></div>
+  <input id="key" type="hidden">
 </header>
 
 <main>
@@ -247,11 +251,19 @@ const $ = id => document.getElementById(id);
 function toast(msg){ const t=$('toast'); t.textContent=msg;
   t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),2600); }
 function headers(){ const h={'Content-Type':'application/json'};
-  const k=$('key').value.trim(); if(k) h['Authorization']='Bearer '+k; return h; }
+  const k=localStorage.getItem('tvToken')||$('key').value.trim(); if(k) h['Authorization']='Bearer '+k; return h; }
+async function pair(){
+  const pin=$('pin').value.trim();
+  try{ const r=await fetch('/api/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin})});
+    const j=await r.json();
+    if(j.ok){ localStorage.setItem('tvToken',j.token); toast('Connected to TV'); refresh(); }
+    else toast(r.status===429?'Too many tries — wait 1 minute':'Wrong PIN — check TV');
+  }catch(e){ toast('Cannot reach the TV — same Wi-Fi?'); }
+}
 async function post(path, body){
   try{
     const r=await fetch(path,{method:'POST',headers:headers(),body:JSON.stringify(body||{})});
-    if(r.status===401){ toast('TV key required — enter it above'); return; }
+    if(r.status===401){ toast('Enter the PIN shown on TV, tap Connect'); return; }
     toast(r.ok?'Done on TV':'TV said no ('+r.status+')');
     setTimeout(refresh,600);
   }catch(e){ toast('Cannot reach the TV — same Wi-Fi?'); }
@@ -259,7 +271,7 @@ async function post(path, body){
 async function refresh(){
   try{
     const r=await fetch('/api/state',{headers:headers()});
-    if(r.status===401){ $('state').innerHTML='<span class="pill">TV key required</span>'; return; }
+    if(r.status===401){ $('state').innerHTML='<span class="pill">Enter PIN above</span>'; return; }
     const s=await r.json();
     $('state').innerHTML =
       '<span class="pill">Screen <b>'+esc(s.screen)+'</b></span>'+
@@ -327,7 +339,8 @@ document.addEventListener('keydown',e=>{
     if(moved<6) post('/api/mouse',{dx:0,dy:0,click:true}); });
 })();
 $('cmd').addEventListener('keydown',e=>{ if(e.key==='Enter') sendCmd(); });
-refresh();
+const qp=new URLSearchParams(location.search).get('pin');
+if(qp){ $('pin').value=qp; pair(); } else refresh();
 </script>
 </body>
 </html>

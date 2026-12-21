@@ -15,12 +15,9 @@ Built by [Mayur Samak](https://github.com/MayurSamak) · Package `com.mytvhome` 
 
 ---
 
-![Final approved home screen — more vertical space](docs/screenshot-latest-final.jpg)
+![Latest build](docs/screenshot-01.jpg)
 
-![Ocean theme with Forza Horizon wallpaper](docs/screenshot-ocean-forza.jpg)
-
-
-*Final approved home screen — white production icons, themed Today / Home Now / Live Side Note titles, Jarvis atom orb, Default Launcher in the app set, and more vertical space between the side panels, apps set, and Home/Jarvis set.*
+*Latest build*
 
 ## Contents
 
@@ -97,53 +94,63 @@ After that, power-on and the Home button open this launcher every time.
 
 ## Screenshots
 
-Different themes and wallpapers — same final layout, colour grading follows the selected theme:
+![Latest build](docs/screenshot-01.jpg)
 
-| Theme | Wallpaper | Screenshot |
-|---|---|---|
-| Redblood | Iron Man | `docs/screenshot-latest-final.jpg` (final approved, top of this README) |
-| Ocean | Forza Horizon | `docs/screenshot-ocean-forza.jpg` |
-| Arc Orange | Iron Man | `docs/screenshot-arc-orange-ironman.jpg` |
-| Aura | Thanos | `docs/screenshot-aura-thanos.jpg` |
-| Redblood | Iron Man (earlier layout) | `docs/screenshot-redblood-ironman.jpg` |
+*Latest build*
 
-![Ocean theme — Forza Horizon wallpaper](docs/screenshot-ocean-forza.jpg)
+![All wallpapers](docs/all-wallpapers.jpg)
 
-*Ocean theme (cyan to blue grading) with Forza Horizon wallpaper.*
+![](docs/screenshot-02.jpg)
 
-![Arc Orange theme — Iron Man wallpaper](docs/screenshot-arc-orange-ironman.jpg)
+![](docs/screenshot-03.jpg)
 
-*Arc Orange theme (orange to gold grading) with Iron Man wallpaper.*
+![](docs/screenshot-04.jpg)
 
-![Aura theme — Thanos wallpaper](docs/screenshot-aura-thanos.jpg)
+![](docs/screenshot-05.jpg)
 
-*Aura theme (lavender to cyan grading) with Thanos wallpaper.*
+![](docs/screenshot-06.jpg)
 
-![Redblood theme — Iron Man wallpaper](docs/screenshot-redblood-ironman.jpg)
+![](docs/screenshot-07.jpg)
 
-*Redblood theme (red to orange grading) with Iron Man wallpaper.*
+![](docs/screenshot-08.jpg)
 
-![Six themes storyboard](docs/themes-storyboard-6.jpg)
+![](docs/screenshot-09.jpg)
 
-*Six of the 21 themes on the same home layout — grading changes, wallpaper and top icons stay neutral.*
+![](docs/screenshot-10.jpg)
 
-Earlier layout screenshots MAYUR picked (4, 5, 10, 11):
+![](docs/screenshot-11.jpg)
 
-![Slim Jarvis home](docs/screenshot-4-slim-jarvis.jpg)
+![](docs/screenshot-12.jpg)
 
-*Slim layout with Jarvis.*
+![](docs/screenshot-13.jpg)
 
-![Medium glass Aura](docs/screenshot-5-medium-glass-aura.jpg)
+![](docs/screenshot-14.jpg)
 
-*Medium slim glass boxes, Aura theme.*
+![](docs/screenshot-15.jpg)
 
-![Separate apps and theme navigation](docs/screenshot-10-separate-apps.jpg)
+![](docs/screenshot-16.jpg)
 
-*Separate app tiles, theme-coloured Home/Jarvis tab, production top icons.*
+![](docs/screenshot-17.jpg)
 
-![Wallpaper neat fit](docs/screenshot-11-wallpaper-fit.jpg)
+![](docs/screenshot-18.jpg)
 
-*Wallpaper neat fit, full home screen edge-to-edge.*
+![](docs/screenshot-19.jpg)
+
+![](docs/screenshot-20.jpg)
+
+![](docs/screenshot-21.jpg)
+
+![](docs/screenshot-22.jpg)
+
+![](docs/screenshot-23.jpg)
+
+![](docs/screenshot-24.jpg)
+
+![](docs/screenshot-25.jpg)
+
+![First build](docs/screenshot-26.jpg)
+
+*First build*
 
 ## Jarvis Voice Commands
 
@@ -194,19 +201,19 @@ Smart-home control, live calendar/email/car/investment feeds, presence, phone ap
 
 ## Control Website (Side Note + Remote Control)
 
-The TV serves a single control page on your home Wi-Fi:
+**Easy open — QR / PIN, no typing IP:**
 
-```text
-http://<TV-IP>:8771/
-```
-
-The exact address is shown in Settings. From phone or PC you can set the live side note, send Jarvis commands, change wallpaper, jump screens, toggle guest mode, control lights/music, edit memory, and change language/brief/check settings.
+1. On TV: **Settings** — a **QR code + 4-digit PIN** is shown.
+2. **Phone:** scan the QR with the camera (same Wi-Fi). The smart remote + all controls open and pair by themselves. Then browser menu → **Add to Home Screen** — next time it opens like an app, one tap.
+3. **PC:** open `http://<TV-IP>:8771/` (address shown with the QR), enter the PIN once, tap **Connect**. It stays connected on that browser.
+4. Remote: D-pad/OK/Back/Home, volume, media, numbers, keyboard typing, touchpad mouse, app shortcuts — plus side note, Jarvis, wallpaper, theme, guest, lights/music, memory, settings below it.
 
 - LAN only. **Never port-forward port 8771.**
-- If a TV key is set in Settings, the API requires it.
+- Wrong PIN 5 times = 1 minute lock. PIN changes every TV app restart.
 - Big actions from the website still hit the approval gate.
 
 ---
+
 
 ## Guest Mode
 
