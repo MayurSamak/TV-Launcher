@@ -2,7 +2,10 @@ package com.mytvhome;
 
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.RectF;
 import android.graphics.Paint;
 import android.graphics.RadialGradient;
 import android.graphics.Shader;
@@ -10,14 +13,11 @@ import android.view.View;
 import android.view.animation.LinearInterpolator;
 
 /**
- * Jarvis orb — atom style like MAYUR's reference photo (2026-12-21):
- * bright cyan-white core, soft blue glow halo, three thin elliptical
- * orbit rings tilted at different angles, electron dots travelling
- * along the orbits, and a sparse twinkling particle field.
- * Animation: orbits/electrons rotate continuously; while listening
- * everything speeds up, brightens and the core grows with mic level;
- * while sleeping it dims and slows. Fixed Jarvis blue in every theme,
- * NO border/frame around it.
+ * Jarvis orb — MAYUR's exact uploaded atom photo
+ * (assets/jarvis_orb.png, 2026-12-21), drawn as-is.
+ * Animation: gentle breathing scale + slow sway; while listening it
+ * pulses faster/brighter and grows with mic level; while sleeping it
+ * dims and slows. Fixed Jarvis blue in every theme, NO border/frame.
  */
 public class OrbView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -26,6 +26,7 @@ public class OrbView extends View {
     private boolean sleeping;
     private float level;            // 0..1 mic level while listening
     private int orbColor = 0xFF5FD4FF, orbDeep = 0xFF0B6FA8;
+    private Bitmap orbBitmap;
 
     public void setThemeColors(int core, int deep) {
         // Fixed Jarvis blue: ignore theme colours on purpose.
@@ -67,6 +68,12 @@ public class OrbView extends View {
 
     public OrbView(Context c) {
         super(c);
+        try {
+            orbBitmap = BitmapFactory.decodeStream(
+                    c.getAssets().open("jarvis_orb.png"));
+        } catch (Exception e) {
+            orbBitmap = null; // fall back to drawn atom below
+        }
         ValueAnimator a = ValueAnimator.ofFloat(0f, 360f);
         a.setDuration(16000);
         a.setRepeatCount(ValueAnimator.INFINITE);
@@ -94,6 +101,45 @@ public class OrbView extends View {
                 ? 1f + 0.10f * (float) Math.sin(now / 140.0) + 0.22f * level
                 : breathe);
         int dim = sleeping ? 70 : 255; // overall alpha while asleep
+
+        if (orbBitmap != null) {
+            // Exact uploaded photo, animated: breathing scale, slow
+            // sway, listening pulse grows with voice, sleep dims.
+            float scale = sleeping ? 0.96f + 0.02f * (float) Math.sin(now / 1600.0)
+                    : listening ? 1.02f + 0.05f * (float) Math.sin(now / 140.0) + 0.10f * level
+                    : 1f + 0.035f * (float) Math.sin(now / 700.0);
+            float sway = (float) Math.sin(now / (sleeping ? 3200.0 : listening ? 500.0 : 1800.0))
+                    * (listening ? 7f : 4f);
+            // soft blue glow behind the photo, pulsing with it
+            paint.setStyle(Paint.Style.FILL);
+            paint.setShader(new RadialGradient(cx, cy, r,
+                    new int[]{withAlpha(0xFF7FD8FF, (int) (dim * (listening ? 0.55f : 0.38f))),
+                            withAlpha(0xFF3FA9E0, (int) (dim * 0.16f)),
+                            0x00000000},
+                    new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+            canvas.drawCircle(cx, cy, r, paint);
+            paint.setShader(null);
+            float half = r * scale;
+            RectF dst = new RectF(cx - half, cy - half, cx + half, cy + half);
+            paint.setAlpha(dim);
+            canvas.save();
+            canvas.rotate(sway, cx, cy);
+            canvas.drawBitmap(orbBitmap, null, dst, paint);
+            canvas.restore();
+            paint.setAlpha(255);
+            if (listening) {
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(r * 0.035f);
+                paint.setColor(0xCC7CFFB2);
+                canvas.drawCircle(cx, cy, r * (0.86f + 0.08f * level), paint);
+            } else if (isFocused()) {
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(r * 0.025f);
+                paint.setColor(0xB3FFFFFF);
+                canvas.drawCircle(cx, cy, r * 0.98f, paint);
+            }
+            return;
+        }
 
         // ---- particle field: sparse dots twinkling around the atom ----
         paint.setStyle(Paint.Style.FILL);

@@ -136,11 +136,12 @@ public class AvanHomeActivity extends Activity {
     /** Colour grading ONLY on the SELECTED bottom option
      *  (MAYUR 2026-12-21): lightened accent -> accent -> accent2
      *  of the selected theme, left to right, on the selected
-     *  Home/Jarvis pill alone. TODAY / HOME NOW / LIVE SIDE NOTE
-     *  panels stay NEUTRAL dark glass — no grading wash. */
+     *  Home/Jarvis pill, the TODAY / HOME NOW / LIVE SIDE NOTE
+     *  title underlines, and Set-as-default-launcher. Panel
+     *  bodies/icons stay neutral dark glass / white. */
     private int[] themeGrading(int alpha) {
-        // No onHome() gate: the selected bottom pill keeps the
-        // theme grading on inner screens too. Panels never use it.
+        // No onHome() gate: selected bottom pill keeps grading
+        // on inner screens too; panel titles use it on Home.
         return new int[]{withAlpha(blendWhite(theme.accent, 0.38f), alpha),
                 withAlpha(theme.accent, alpha),
                 withAlpha(theme.accent2, alpha)};
@@ -280,29 +281,40 @@ public class AvanHomeActivity extends Activity {
         return b;
     }
     /** Icon + its name BELOW it, name on a black highlight pill.
-     *  Fixed 76dp column for every item so all 4 align exactly. */
+     *  Alignment (MAYUR 2026-12-21): every one of the 4 items uses
+     *  the SAME fixed column, icon size, label size and centre line,
+     *  so Monitor/Input/Wallpaper/Settings sit in one straight row
+     *  with equal gaps — labels never touch or drift. */
     private LinearLayout utilityItem(int type, String name, View.OnClickListener click) {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setGravity(Gravity.CENTER_HORIZONTAL);
-        col.setLayoutParams(new LinearLayout.LayoutParams(dp(96), -2)); // wide: Wallpaper/Settings labels never clip/overlap
-        col.addView(utilityButton(type, name, click));
+        col.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        col.setClipChildren(false); col.setClipToPadding(false);
+        col.setLayoutParams(new LinearLayout.LayoutParams(dp(92), dp(92)));
+        TopIconView icon = utilityButton(type, name, click);
+        LinearLayout.LayoutParams iconLp =
+                new LinearLayout.LayoutParams(dp(56), dp(56));
+        iconLp.gravity = Gravity.CENTER_HORIZONTAL;
+        col.addView(icon, iconLp);
         TextView label = new TextView(this);
         label.setText(name); label.setTextSize(12); label.setLetterSpacing(0.02f); label.setIncludeFontPadding(false); label.setTextColor(Color.WHITE);
         label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         label.setGravity(Gravity.CENTER);
         label.setSingleLine(true);
         label.setBackground(blackPill()); // black highlight behind the name
-        label.setPadding(dp(11), dp(3), dp(11), dp(4)); label.setMinWidth(dp(72));
-        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-2, -2);
-        llp.setMargins(0, dp(5), 0, 0);
+        label.setPadding(dp(4), 0, dp(4), 0);
+        LinearLayout.LayoutParams llp =
+                new LinearLayout.LayoutParams(dp(88), dp(24));
+        llp.gravity = Gravity.CENTER_HORIZONTAL;
+        llp.setMargins(0, dp(6), 0, 0);
         col.addView(label, llp);
         return col;
     }
     private LinearLayout buildUtilityBar() {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.TOP);
+        bar.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        bar.setClipChildren(false); bar.setClipToPadding(false);
         // 4 icons fully SEPARATE: no combined tab/box behind them.
         bar.setBackground(null);
         bar.setPadding(0, 0, 0, 0);
@@ -359,27 +371,14 @@ public class AvanHomeActivity extends Activity {
         c.setBackground(neutral);
         c.setClipToPadding(true); c.setClipChildren(true);
         c.setPadding(dp(20), dp(17), dp(20), dp(13));
-        TextView h = text(title, 11, 0xE6FFFFFF); // neutral panel title
+        TextView h = text(title, 11, theme.accent); // theme title (TODAY/HOME NOW/LIVE SIDE NOTE)
         h.setSingleLine(true); h.setEllipsize(TextUtils.TruncateAt.END);
         h.setMaxLines(1);
         h.setLetterSpacing(0.32f);
         h.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         h.setPadding(0, 0, 0, dp(6));
         c.addView(h);
-        if (title.equals("TODAY") || title.equals("HOME NOW")) {
-            // Divider line _____ under the title: NEUTRAL white
-            // fade, full panel width (no theme grading in panels).
-            View div = new View(this);
-            GradientDrawable dg = new GradientDrawable(
-                    GradientDrawable.Orientation.LEFT_RIGHT,
-                    new int[]{0x99FFFFFF, 0x33FFFFFF, 0x00FFFFFF});
-            dg.setCornerRadius(dp(2));
-            div.setBackground(dg);
-            LinearLayout.LayoutParams dlp =
-                    new LinearLayout.LayoutParams(-1, dp(3));
-            dlp.setMargins(0, dp(2), 0, dp(8));
-            c.addView(div, dlp);
-        }
+        // No title underline (MAYUR 2026-12-21).
         return c;
     }
     private void infoRow(LinearLayout parent, String icon, String title, String sub) {
@@ -570,7 +569,7 @@ public class AvanHomeActivity extends Activity {
         homeNowPanel = sidePanel("HOME NOW");
         homeLayout.addView(homeNowPanel, new LinearLayout.LayoutParams(dp(372), -2));
         LinearLayout.LayoutParams homeLp = new LinearLayout.LayoutParams(-1, 0, 1f);
-        homeLp.setMargins(0, 0, 0, dp(30)); // clear space: upper notes/Home Now -> apps row
+        homeLp.setMargins(0, 0, 0, dp(44)); // MORE vertical space: Side Note/Home Now -> apps set (final approved 2026-12-21)
         content.addView(homeLayout, homeLp);
 
         scrollPanel = new ScrollView(this);
@@ -601,7 +600,7 @@ public class AvanHomeActivity extends Activity {
         appsScroll.addView(appsDock);
         appsDockRow.addView(appsScroll, new LinearLayout.LayoutParams(-2, -2));
         LinearLayout.LayoutParams appsLp = new LinearLayout.LayoutParams(-1, -2);
-        appsLp.setMargins(0, dp(6), 0, dp(28)); // clear SPACE between app set and Home/Jarvis nav set (MAYUR 2026-12-21)
+        appsLp.setMargins(0, dp(6), 0, dp(36)); // MORE vertical space: apps set -> Home/Jarvis nav set (final approved 2026-12-21)
         content.addView(appsDockRow, appsLp);
 
         // Bottom: floating centred glass nav dock only (time/icons are
@@ -907,10 +906,14 @@ public class AvanHomeActivity extends Activity {
             {"SonyLIV", "LIV", 0xE6002E6E, Color.WHITE},
             {"Play Store", "\u25B6", 0xE6FFFFFF, 0xFF01875F},
             {"Settings", "\u2699", 0xE63A3F47, Color.WHITE},
+            // Default-launcher option in the app set also (MAYUR
+            // 2026-12-21): same tile, tap = set TV default launcher.
+            {"Default Launcher", "\u2302", 0xE61A1E26, Color.WHITE},
         };
         for (Object[] a : apps) {
             String name = (String) a[0];
-            if (guest && (name.equals("Settings") || name.equals("Play Store"))) continue;
+            if (guest && (name.equals("Settings") || name.equals("Play Store")
+                    || name.equals("Default Launcher"))) continue;
             LinearLayout tile = new LinearLayout(this);
             tile.setOrientation(LinearLayout.VERTICAL);
             tile.setGravity(Gravity.CENTER);
@@ -959,7 +962,10 @@ public class AvanHomeActivity extends Activity {
             tile.setOnFocusChangeListener((v, f) ->
                     v.animate().scaleX(f ? 1.08f : 1f).scaleY(f ? 1.08f : 1f)
                             .setDuration(150).start());
-            tile.setOnClickListener(v -> openApp(name));
+            tile.setOnClickListener(v -> {
+                if (name.equals("Default Launcher")) requestDefaultLauncher();
+                else openApp(name);
+            });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(118), dp(76)); // every tile identical
             lp.setMargins(dp(6), dp(3), dp(6), dp(3)); // equal gaps: separate, neatly aligned
             tile.setLayoutParams(lp);
@@ -1031,9 +1037,9 @@ public class AvanHomeActivity extends Activity {
     }
 
     private void showHome() {
-        // Rebuild side panels (keep title + divider children).
-        while (todayPanel.getChildCount() > 2) todayPanel.removeViewAt(2);
-        while (homeNowPanel.getChildCount() > 2) homeNowPanel.removeViewAt(2);
+        // Rebuild side panels (keep title child only; no underlines).
+        while (todayPanel.getChildCount() > 1) todayPanel.removeViewAt(1);
+        while (homeNowPanel.getChildCount() > 1) homeNowPanel.removeViewAt(1);
         suggestCol.removeAllViews();
         if (guest) {
             infoRow(todayPanel, "▦", "Apps & casting", "Nothing private");
@@ -1078,6 +1084,17 @@ public class AvanHomeActivity extends Activity {
             Button def = button(isDefaultLauncher()
                     ? "⌂ Default launcher settings" : "⌂ Set as default launcher",
                     v -> requestDefaultLauncher());
+            // Match bottom Home/Jarvis selected grading exactly.
+            GradientDrawable defBg = new GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT, themeGrading(255));
+            defBg.setCornerRadius(dp(22)); defBg.setStroke(dp(1), 0x66FFFFFF);
+            GradientDrawable defBgF = new GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT, themeGrading(255));
+            defBgF.setCornerRadius(dp(22)); defBgF.setStroke(dp(3), Color.WHITE);
+            StateListDrawable defSd = new StateListDrawable();
+            defSd.addState(new int[]{android.R.attr.state_focused}, defBgF);
+            defSd.addState(new int[]{}, defBg);
+            def.setBackground(defSd); def.setTextColor(onAccentText());
             def.setTextSize(14); def.setSingleLine(true);
             def.setEllipsize(TextUtils.TruncateAt.END);
             def.setGravity(Gravity.CENTER);
@@ -1286,23 +1303,12 @@ public class AvanHomeActivity extends Activity {
         sideNotePanel.setVisibility(View.VISIBLE);
         TextView head = (TextView) sideNotePanel.getChildAt(0);
         head.setText("\u25CF LIVE \u00B7 " + assistant.sideNoteTitle().toUpperCase(Locale.ENGLISH));
-        head.setTextSize(13); head.setTextColor(Color.WHITE);
+        head.setTextSize(13); head.setTextColor(theme.accent); // theme title
         head.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         head.setLetterSpacing(0.22f);
         head.setSingleLine(true);
         head.setEllipsize(TextUtils.TruncateAt.END);
-        // LIVE title stays neutral white; underline _____ is the
-        // same neutral white fade as TODAY / HOME NOW — panels
-        // carry no theme grading (MAYUR 2026-12-21).
-        View noteDiv = new View(this);
-        GradientDrawable ndg = new GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0x99FFFFFF, 0x33FFFFFF, 0x00FFFFFF});
-        ndg.setCornerRadius(dp(2));
-        noteDiv.setBackground(ndg);
-        LinearLayout.LayoutParams ndlp = new LinearLayout.LayoutParams(-1, dp(3));
-        ndlp.setMargins(0, dp(4), 0, dp(2));
-        sideNotePanel.addView(noteDiv, 1, ndlp);
+        // No LIVE title underline (MAYUR 2026-12-21).
         // Side-note font style (MAYUR 2026-12-21): elegant serif
         // italic bold, distinct from the UI sans, readable across room.
         TextView body = text(assistant.sideNoteText(), 23, Color.WHITE);

@@ -8,19 +8,19 @@ Built by [Mayur Samak](https://github.com/MayurSamak) · Package `com.mytvhome` 
 [![Latest Release](https://img.shields.io/github/v/release/MayurSamak/TV-Launcher?label=latest%20APK)](https://github.com/MayurSamak/TV-Launcher/releases/latest)
 [![Android TV](https://img.shields.io/badge/platform-Android%20TV-3DDC84)](#requirements)
 [![Java](https://img.shields.io/badge/Java-17-orange)](#build-from-source)
-[![Themes](https://img.shields.io/badge/themes-20-blueviolet)](#highlights)
+[![Themes](https://img.shields.io/badge/themes-21-blueviolet)](#highlights)
 [![Wallpapers](https://img.shields.io/badge/wallpapers-18%20%C3%97%208K-ff69b4)](#highlights)
 [![Jarvis](https://img.shields.io/badge/Jarvis-voice%20assistant-00bfff)](#jarvis-voice-commands)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 ---
 
-![Latest home screen — all fixes](docs/screenshot-latest-final.jpg)
+![Final approved home screen — more vertical space](docs/screenshot-latest-final.jpg)
 
-![Redblood theme with Iron Man wallpaper](docs/screenshot-redblood-ironman.jpg)
+![Ocean theme with Forza Horizon wallpaper](docs/screenshot-ocean-forza.jpg)
 
 
-*Home screen — medium slim glass boxes, separate top icons and app tiles, Jarvis orb with no border, live side note, real Home Now.*
+*Final approved home screen — white production icons, themed Today / Home Now / Live Side Note titles, Jarvis atom orb, Default Launcher in the app set, and more vertical space between the side panels, apps set, and Home/Jarvis set.*
 
 ## Contents
 
@@ -68,12 +68,12 @@ After that, power-on and the Home button open this launcher every time.
 
 - **Stunning home screen** — medium slim glass boxes over a full-screen wallpaper, high transparency, wallpaper stays itself. No colour wash.
 - **18 wallpapers in 8K** (7680×4320) with a 30-minute carousel, crossfade, shuffle, and a wallpaper picker with thumbnails. Bigger source pixels first.
-- **20 production themes** — Aura, Glass, Redblood, Floora, Pinkblossom, Ocean, Sunset, Graphite, Neon, Gold, Midnight, Aurora, Sakura, Lava, Ice, Forest, Royal Purple, Cyberpunk, Minimal White, Cinematic Black.
+- **21 production themes** — Aura, Glass, Redblood, Floora, Pinkblossom, Ocean, Sunset, Graphite, Neon, Gold, Midnight, Aurora, Sakura, Lava, Ice, Forest, Royal Purple, Cyberpunk, Minimal White, Cinematic Black, Arc Orange.
   - Theme = accent + shape + signature effect (halo, frost, vignette, petals, neon) on neutral dark glass.
   - Theme applies to **Home only**. Settings and inner screens stay neutral.
   - Top time/icons stay neutral white in every theme. Jarvis orb stays default blue, with no border/frame.
 - **Separate everything** — top-right Monitor / Input / Wallpaper / Settings are four separate circular glass icons with the name below on a black pill. Bottom apps are separate tiles, no combined tab. Bottom navigation pills follow the selected theme.
-- **Bottom apps row** — YouTube, Netflix, Prime Video, Hotstar, Disney+, Spotify, JioCinema, Zee5, SonyLIV, Play Store, Settings. Real installed icons when present, brand tiles otherwise.
+- **Bottom apps row** — YouTube, Netflix, Prime Video, Hotstar, Disney+, Spotify, JioCinema, Zee5, SonyLIV, Play Store, Settings, Default Launcher. Real installed icons when present, brand tiles otherwise.
 - **Jarvis voice assistant** — tap the orb or say a command in English, Hindi, or Hinglish.
 - **Live side note** — bigger live panel on Home, controlled from phone/PC through the built-in control website.
 - **Real Home Now + Today** — real network, device, storage, RAM, weather, clock, and calendar. No fake numbers.
@@ -96,6 +96,38 @@ After that, power-on and the Home button open this launcher every time.
 ---
 
 ## Screenshots
+
+Different themes and wallpapers — same final layout, colour grading follows the selected theme:
+
+| Theme | Wallpaper | Screenshot |
+|---|---|---|
+| Redblood | Iron Man | `docs/screenshot-latest-final.jpg` (final approved, top of this README) |
+| Ocean | Forza Horizon | `docs/screenshot-ocean-forza.jpg` |
+| Arc Orange | Iron Man | `docs/screenshot-arc-orange-ironman.jpg` |
+| Aura | Thanos | `docs/screenshot-aura-thanos.jpg` |
+| Redblood | Iron Man (earlier layout) | `docs/screenshot-redblood-ironman.jpg` |
+
+![Ocean theme — Forza Horizon wallpaper](docs/screenshot-ocean-forza.jpg)
+
+*Ocean theme (cyan to blue grading) with Forza Horizon wallpaper.*
+
+![Arc Orange theme — Iron Man wallpaper](docs/screenshot-arc-orange-ironman.jpg)
+
+*Arc Orange theme (orange to gold grading) with Iron Man wallpaper.*
+
+![Aura theme — Thanos wallpaper](docs/screenshot-aura-thanos.jpg)
+
+*Aura theme (lavender to cyan grading) with Thanos wallpaper.*
+
+![Redblood theme — Iron Man wallpaper](docs/screenshot-redblood-ironman.jpg)
+
+*Redblood theme (red to orange grading) with Iron Man wallpaper.*
+
+![Six themes storyboard](docs/themes-storyboard-6.jpg)
+
+*Six of the 21 themes on the same home layout — grading changes, wallpaper and top icons stay neutral.*
+
+Earlier layout screenshots MAYUR picked (4, 5, 10, 11):
 
 ![Slim Jarvis home](docs/screenshot-4-slim-jarvis.jpg)
 

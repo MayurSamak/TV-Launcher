@@ -12,7 +12,7 @@ import android.view.View;
  * (MAYUR 2026-12-21). Replaces the old unicode glyphs (sun, grid,
  * hexagon...) which rendered at different sizes/weights per font.
  * Every icon: same 40dp rounded glass tile, same 2dp round-cap stroke,
- * same optical centre, theme accent stroke on a neutral dark tile —
+ * same optical centre, white stroke/fill on a neutral dark tile —
  * crisp at any TV resolution, no font dependence.
  */
 public class PanelIconView extends View {
@@ -37,7 +37,7 @@ public class PanelIconView extends View {
         stroke.setStrokeJoin(Paint.Join.ROUND);
         stroke.setColor(0xFFFFFFFF);
         fill.setStyle(Paint.Style.FILL);
-        fill.setColor(accent);
+        fill.setColor(0xFFFFFFFF); // white icon
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 
@@ -64,18 +64,18 @@ public class PanelIconView extends View {
     @Override protected void onDraw(Canvas cv) {
         float w = getWidth(), h = getHeight();
         float d = getResources().getDisplayMetrics().density;
-        // Glass tile: neutral dark, hairline border, accent corner dot.
+        // Glass tile: neutral dark, white hairline + white corner dot.
         RectF box = new RectF(0.75f * d, 0.75f * d, w - 0.75f * d, h - 0.75f * d);
         cv.drawRoundRect(box, 11 * d, 11 * d, tile);
         stroke.setStrokeWidth(1f * d);
-        stroke.setColor((accent & 0x00FFFFFF) | 0x66000000); // theme overlay edge
+        stroke.setColor(0x66FFFFFF); // white edge
         cv.drawRoundRect(box, 11 * d, 11 * d, stroke);
         cv.drawCircle(w - 7.5f * d, 7.5f * d, 2.2f * d, fill);
 
         float cx = w / 2f, cy = h / 2f, u = Math.min(w, h) / 44f; // unit (44dp tile)
         stroke.setStrokeWidth(2f * u);
         stroke.setColor(0xFFFFFFFF);
-        fill.setColor(accent);
+        fill.setColor(0xFFFFFFFF); // white icon
         switch (kind) {
             case WEATHER: { // sun + rays
                 cv.drawCircle(cx, cy, 5.5f * u, stroke);
@@ -178,7 +178,7 @@ public class PanelIconView extends View {
                 cv.drawLine(cx + 5.5f * u, cy + 5.5f * u, cx + 9 * u, cy + 2 * u, stroke);
                 break;
             }
-            default: { // APPS: 2x2 rounded tiles, one accent
+            default: { // APPS: 2x2 rounded tiles, white
                 float s = 7.5f * u, g = 3 * u;
                 RectF a = new RectF(cx - s - g / 2, cy - s - g / 2, cx - g / 2, cy - g / 2);
                 RectF b = new RectF(cx + g / 2, cy - s - g / 2, cx + s + g / 2, cy - g / 2);
