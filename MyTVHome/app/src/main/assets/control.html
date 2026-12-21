@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>My TV Home — Control</title>
+<title>TV Remote — My TV Home</title>
 <style>
   :root{--bg:#0b101c;--card:#141d30;--line:#26334d;--text:#eef3fb;--muted:#9fb0c9;
         --accent:#38bdf8;--accent2:#fb923c;--ok:#34d399;--bad:#f87171}
@@ -41,6 +41,17 @@
   .check{display:flex;align-items:center;gap:8px;font-size:14px;margin:8px 0}
   .check input{width:auto}
   footer{max-width:980px;margin:auto;padding:0 20px 34px;color:var(--muted);font-size:12px;line-height:1.6}
+
+  .remote{grid-column:1/-1;background:linear-gradient(160deg,#101a2e,#0b101c)}
+  .pad{display:grid;grid-template-columns:repeat(3,74px);gap:10px;justify-content:center;margin:14px 0}
+  .pad button{height:64px;border-radius:18px;font-size:22px;padding:0}
+  .pad .ok{background:var(--accent);color:#06202f;font-weight:800;font-size:17px}
+  .rrow{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:10px 0}
+  .rrow button{min-width:64px;padding:12px 14px;font-size:15px}
+  #touchpad{height:190px;border:1px dashed var(--line);border-radius:16px;
+    display:flex;align-items:center;justify-content:center;color:var(--muted);
+    touch-action:none;user-select:none;-webkit-user-select:none;background:#0d1526}
+  .apps button{font-weight:650}
 </style>
 </head>
 <body>
@@ -54,6 +65,56 @@
 </header>
 
 <main>
+
+  <section class="card remote">
+    <h2>Smart TV Remote</h2>
+    <p>D-pad, OK, Back/Home, volume, media, number keys, keyboard and
+       touchpad mouse — from this phone or PC, same Wi-Fi as the TV.
+       Volume/media work system-wide; D-pad/mouse act in the launcher
+       (other apps need the Accessibility upgrade — see suggestions).</p>
+    <div class="pad">
+      <span></span><button onclick="key('up')" aria-label="Up">&#9650;</button><span></span>
+      <button onclick="key('left')" aria-label="Left">&#9664;</button>
+      <button class="ok" onclick="key('ok')">OK</button>
+      <button onclick="key('right')" aria-label="Right">&#9654;</button>
+      <span></span><button onclick="key('down')" aria-label="Down">&#9660;</button><span></span>
+    </div>
+    <div class="rrow">
+      <button onclick="key('back')">Back</button>
+      <button onclick="key('home')">Home</button>
+      <button onclick="key('menu')">Menu</button>
+      <button onclick="key('mic')">Mic / Jarvis</button>
+      <button onclick="key('wallpaper')">Wallpaper</button>
+    </div>
+    <div class="rrow">
+      <button onclick="key('voldown')">Vol -</button>
+      <button onclick="key('mute')">Mute</button>
+      <button onclick="key('volup')">Vol +</button>
+      <button onclick="key('prev')">&#9198;</button>
+      <button onclick="key('rewind')">&#9194;</button>
+      <button onclick="key('playpause')">&#9199;</button>
+      <button onclick="key('ff')">&#9193;</button>
+      <button onclick="key('next')">&#9197;</button>
+    </div>
+    <div class="rrow" id="nums"></div>
+    <label for="kbd">Keyboard — type on phone/PC, send to TV</label>
+    <input id="kbd" placeholder="Type here, Enter sends to TV">
+    <div class="row" style="justify-content:center">
+      <button class="primary" onclick="sendText(false)">Send text</button>
+      <button onclick="sendText(true)">Send + Enter</button>
+    </div>
+    <label>Touchpad mouse — drag to move cursor on TV, tap to click</label>
+    <div id="touchpad">Drag here = mouse &middot; tap = click</div>
+    <label>Open app on TV</label>
+    <div class="rrow apps">
+      <button onclick="openApp('YouTube')">YouTube</button>
+      <button onclick="openApp('Netflix')">Netflix</button>
+      <button onclick="openApp('Prime Video')">Prime</button>
+      <button onclick="openApp('Hotstar')">Hotstar</button>
+      <button onclick="openApp('Spotify')">Spotify</button>
+      <button onclick="openApp('Settings')">Settings</button>
+    </div>
+  </section>
   <section class="card">
     <h2>Side note on home screen</h2>
     <p>Shows as a panel on the TV home screen until you clear it or it expires.</p>
@@ -70,6 +131,26 @@
   </section>
 
   <section class="card">
+    <h2>Jarvis assistant</h2>
+    <p>Wake or sleep Jarvis on the TV, or control the auto-ask when the launcher opens. On the TV: hold OK, or say &quot;Jarvis&quot; to wake; say &quot;sleep&quot; / &quot;don't want&quot; to sleep.</p>
+    <div class="row">
+      <button onclick="post('/api/assistant',{action:'wake'})">Wake Jarvis — ask me</button>
+      <button class="warn" onclick="post('/api/assistant',{action:'sleep'})">Sleep / off</button>
+    </div>
+    <div class="row">
+      <button onclick="post('/api/assistant',{action:'auto_on'})">Auto-ask on open: ON</button>
+      <button onclick="post('/api/assistant',{action:'auto_off'})">Auto-ask on open: OFF</button>
+    </div>
+    <label for="themeSel">Theme (Arc Orange = Iron Man orange)</label>
+    <div class="row">
+      <select id="themeSel">
+        <option>Arc Orange</option><option>Aura</option><option>Glass</option>
+        <option>Redblood</option><option>Ocean</option><option>Sunset</option>
+        <option>Lava</option><option>Gold</option><option>Cyberpunk</option>
+        <option>Pinkblossom</option><option>Midnight</option>
+      </select>
+      <button onclick="post('/api/theme',{theme:document.getElementById('themeSel').value})">Apply theme</button>
+    </div>
     <h2>Ask Jarvis</h2>
     <p>English, Hindi or Hinglish — same memory as voice on the TV.
        Big actions (locks, alarm, spending, sending) still ask for a yes on your phone.</p>
@@ -220,6 +301,31 @@ function saveSettings(){
     checksEnabled:$('checksOn').checked,doors:$('chkDoors').checked,
     leaks:$('chkLeaks').checked,internet:$('chkNet').checked});
 }
+
+function key(k){ fetch('/api/remote',{method:'POST',headers:headers(),body:JSON.stringify({key:k})}).catch(()=>toast('Cannot reach the TV')); if(navigator.vibrate) navigator.vibrate(12); }
+function openApp(a){ post('/api/app',{app:a}); }
+function sendText(sub){ const t=$('kbd').value; if(t){ post('/api/text',{text:t,submit:sub}); $('kbd').value=''; } }
+$('kbd').addEventListener('keydown',e=>{ if(e.key==='Enter') sendText(true); });
+document.addEventListener('keydown',e=>{
+  if(/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+  const m={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',
+    Enter:'ok',Escape:'back',Backspace:'back',Home:'home',m:'mute'};
+  if(m[e.key]){ e.preventDefault(); key(m[e.key]); }
+});
+(function(){ const n=$('nums'); for(let i=1;i<=9;i++)
+  n.innerHTML+='<button onclick="key(\'num'+i+'\')">'+i+'</button>';
+  n.innerHTML+='<button onclick="key(\'num0\')">0</button>'; })();
+(function(){ const tp=$('touchpad'); let lx=0,ly=0,moved=0,down=false;
+  tp.addEventListener('pointerdown',e=>{down=true;moved=0;lx=e.clientX;ly=e.clientY;tp.setPointerCapture(e.pointerId);});
+  tp.addEventListener('pointermove',e=>{ if(!down) return;
+    const dx=e.clientX-lx, dy=e.clientY-ly; lx=e.clientX; ly=e.clientY;
+    moved+=Math.abs(dx)+Math.abs(dy);
+    if(dx||dy) fetch('/api/mouse',{method:'POST',headers:headers(),
+      body:JSON.stringify({dx:dx,dy:dy,click:false})}).catch(()=>{});
+  });
+  tp.addEventListener('pointerup',()=>{ down=false;
+    if(moved<6) post('/api/mouse',{dx:0,dy:0,click:true}); });
+})();
 $('cmd').addEventListener('keydown',e=>{ if(e.key==='Enter') sendCmd(); });
 refresh();
 </script>

@@ -9,31 +9,52 @@ import android.graphics.Shader;
 import android.view.View;
 import android.view.animation.LinearInterpolator;
 
-/** Jarvis orb: default blue always, themes never recolour it. */
+/**
+ * Jarvis orb — atom style like MAYUR's reference photo (2026-12-21):
+ * bright cyan-white core, soft blue glow halo, three thin elliptical
+ * orbit rings tilted at different angles, electron dots travelling
+ * along the orbits, and a sparse twinkling particle field.
+ * Animation: orbits/electrons rotate continuously; while listening
+ * everything speeds up, brightens and the core grows with mic level;
+ * while sleeping it dims and slows. Fixed Jarvis blue in every theme,
+ * NO border/frame around it.
+ */
 public class OrbView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private float phase;
+    private float phase;            // 0..360, master animation clock
     private boolean listening;
-    private float level;
+    private boolean sleeping;
+    private float level;            // 0..1 mic level while listening
     private int orbColor = 0xFF5FD4FF, orbDeep = 0xFF0B6FA8;
+
     public void setThemeColors(int core, int deep) {
         // Fixed Jarvis blue: ignore theme colours on purpose.
         orbColor = 0xFF5FD4FF; orbDeep = 0xFF0B6FA8; invalidate();
-    } // 0..1 mic level while listening
+    }
 
-    /** Jarvis is listening: orb pulses brighter/faster and grows with voice. */
+    /** Jarvis is listening: orb pulses brighter/faster, grows with voice. */
     public void setListening(boolean on) {
         listening = on;
+        if (on) sleeping = false;
         if (!on) level = 0f;
         invalidate();
     }
     public boolean isListening() { return listening; }
+
+    /** Assistant asleep (say "Jarvis" / hold OK / website Wake):
+     *  orb dims to a slow, faint breathing glow. */
+    public void setSleeping(boolean on) {
+        sleeping = on;
+        if (on) { listening = false; level = 0f; }
+        invalidate();
+    }
+    public boolean isSleeping() { return sleeping; }
+
     /** RMS level from SpeechRecognizer, roughly -2..10 dB. */
     public void setLevel(float rmsDb) {
         level = Math.max(0f, Math.min(1f, (rmsDb + 2f) / 12f));
         invalidate();
     }
-
 
     // Compatibility with existing MainActivity (repo) which calls these:
     private boolean rain;
@@ -47,61 +68,113 @@ public class OrbView extends View {
     public OrbView(Context c) {
         super(c);
         ValueAnimator a = ValueAnimator.ofFloat(0f, 360f);
-        a.setDuration(14000);
+        a.setDuration(16000);
         a.setRepeatCount(ValueAnimator.INFINITE);
         a.setInterpolator(new LinearInterpolator());
         a.addUpdateListener(v -> { phase = (Float) v.getAnimatedValue(); invalidate(); });
         a.start();
     }
 
+    // Orbit tilts (degrees) + ellipse squash, matching the reference:
+    // one near-horizontal ring, one steep ring, one diagonal ring.
+    private static final float[][] ORBITS = {
+            {-18f, 0.34f, 1.00f},
+            { 68f, 0.30f, 0.96f},
+            {118f, 0.38f, 0.92f},
+    };
+
     @Override protected void onDraw(Canvas canvas) {
         float cx = getWidth() / 2f, cy = getHeight() / 2f;
         float r = Math.min(cx, cy);
-        float pulse = listening
-                ? 1f + 0.10f * (float) Math.sin(System.currentTimeMillis() / 140.0)
-                        + 0.22f * level
-                : 1f;
-        // outer glow
+        long now = System.currentTimeMillis();
+        float speed = sleeping ? 0.25f : listening ? 2.2f : 1f;
+        float t = phase * speed;
+        float breathe = 1f + 0.05f * (float) Math.sin(now / (sleeping ? 1600.0 : 700.0));
+        float pulse = (listening
+                ? 1f + 0.10f * (float) Math.sin(now / 140.0) + 0.22f * level
+                : breathe);
+        int dim = sleeping ? 70 : 255; // overall alpha while asleep
+
+        // ---- particle field: sparse dots twinkling around the atom ----
         paint.setStyle(Paint.Style.FILL);
+        paint.setShader(null);
+        for (int i = 0; i < 42; i++) {
+            double ang = i * 2.39996; // golden-angle spread
+            float dist = r * (0.35f + 0.62f * ((i * 37 % 100) / 100f));
+            float px = cx + (float) Math.cos(ang + t * 0.002) * dist;
+            float py = cy + (float) Math.sin(ang + t * 0.002) * dist * 0.92f;
+            float tw = 0.35f + 0.65f * (float) Math.abs(
+                    Math.sin(now / 900.0 + i * 1.7));
+            paint.setColor(withAlpha(0xFF9FE8FF, (int) (dim * 0.55f * tw)));
+            canvas.drawCircle(px, py, r * (0.008f + 0.014f * tw), paint);
+        }
+
+        // ---- soft glow halo (reference: pale blue cloud) ----
         paint.setShader(new RadialGradient(cx, cy, r,
-                new int[]{(orbColor & 0x00FFFFFF) | 0x66000000, (orbColor & 0x00FFFFFF) | 0x22000000, 0x00000000},
-                new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+                new int[]{withAlpha(0xFF7FD8FF, (int) (dim * 0.50f)),
+                        withAlpha(0xFF3FA9E0, (int) (dim * 0.20f)),
+                        0x00000000},
+                new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
         canvas.drawCircle(cx, cy, r, paint);
         paint.setShader(null);
-        // rings
+
+        // ---- orbit rings + travelling electrons ----
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(r * 0.03f);
-        paint.setColor((orbColor & 0x00FFFFFF) | 0x88000000);
-        canvas.drawArc(cx - r * 0.92f, cy - r * 0.92f, cx + r * 0.92f, cy + r * 0.92f,
-                phase, 110, false, paint);
-        paint.setColor((orbColor & 0x00FFFFFF) | 0x55000000);
-        canvas.drawArc(cx - r * 0.78f, cy - r * 0.78f, cx + r * 0.78f, cy + r * 0.78f,
-                -phase * 1.4f, 150, false, paint);
-        // core sphere
-        paint.setStyle(Paint.Style.FILL);
-        paint.setShader(new RadialGradient(cx - r * 0.18f, cy - r * 0.2f, r * 0.62f,
-                new int[]{0xFFE8FBFF, orbColor, orbDeep},
-                new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
-        canvas.drawCircle(cx, cy, r * 0.58f * pulse, paint);
-        paint.setShader(null);
-        // network dots
-        paint.setColor(0xCCFFFFFF);
-        for (int i = 0; i < 7; i++) {
-            double ang = Math.toRadians(phase + i * 51.4);
-            float dx = cx + (float) Math.cos(ang) * r * 0.34f;
-            float dy = cy + (float) Math.sin(ang) * r * 0.3f;
-            canvas.drawCircle(dx, dy, r * 0.035f, paint);
+        for (int o = 0; o < ORBITS.length; o++) {
+            float tilt = ORBITS[o][0], squash = ORBITS[o][1], size = ORBITS[o][2];
+            float rx = r * 0.94f * size, ry = rx * squash;
+            canvas.save();
+            canvas.rotate(tilt, cx, cy);
+            paint.setStrokeWidth(Math.max(1f, r * 0.012f));
+            paint.setColor(withAlpha(0xFF8FE3FF,
+                    (int) (dim * (listening ? 0.95f : 0.75f))));
+            canvas.drawOval(cx - rx, cy - ry, cx + rx, cy + ry, paint);
+            // electrons on this orbit (2 per ring, opposite phases)
+            paint.setStyle(Paint.Style.FILL);
+            for (int e = 0; e < 2; e++) {
+                double a = Math.toRadians(t * (1.6 + o * 0.45) + o * 70 + e * 180);
+                float ex = cx + (float) Math.cos(a) * rx;
+                float ey = cy + (float) Math.sin(a) * ry;
+                paint.setColor(withAlpha(0xFFE8FBFF, dim));
+                canvas.drawCircle(ex, ey, r * (listening ? 0.030f : 0.024f), paint);
+                paint.setColor(withAlpha(0xFF5FD4FF, (int) (dim * 0.45f)));
+                canvas.drawCircle(ex, ey, r * 0.05f, paint);
+            }
+            paint.setStyle(Paint.Style.STROKE);
+            canvas.restore();
         }
+
+        // ---- bright core (white-hot centre -> cyan -> deep blue) ----
+        paint.setStyle(Paint.Style.FILL);
+        float coreR = r * 0.30f * pulse;
+        paint.setShader(new RadialGradient(cx - coreR * 0.25f, cy - coreR * 0.3f,
+                coreR * 1.15f,
+                new int[]{withAlpha(0xFFFFFFFF, dim),
+                        withAlpha(0xFFBFF1FF, dim),
+                        withAlpha(orbColor, dim),
+                        withAlpha(orbDeep, (int) (dim * 0.85f))},
+                new float[]{0f, 0.35f, 0.7f, 1f}, Shader.TileMode.CLAMP));
+        canvas.drawCircle(cx, cy, coreR, paint);
+        paint.setShader(null);
+        // small bright nucleus dot, offset like the reference
+        paint.setColor(withAlpha(0xFFFFFFFF, dim));
+        canvas.drawCircle(cx - coreR * 0.35f, cy - coreR * 0.1f,
+                coreR * 0.28f, paint);
+
         if (listening) {
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(r * 0.045f);
-            paint.setColor(0xFF7CFFB2);
-            canvas.drawCircle(cx, cy, r * (0.82f + 0.10f * level), paint);
+            paint.setStrokeWidth(r * 0.035f);
+            paint.setColor(0xCC7CFFB2);
+            canvas.drawCircle(cx, cy, r * (0.86f + 0.08f * level), paint);
         } else if (isFocused()) {
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(r * 0.035f);
-            paint.setColor(0xFFFFFFFF);
-            canvas.drawCircle(cx, cy, r * 0.97f, paint);
+            paint.setStrokeWidth(r * 0.025f);
+            paint.setColor(0xB3FFFFFF);
+            canvas.drawCircle(cx, cy, r * 0.98f, paint);
         }
+    }
+
+    private static int withAlpha(int argb, int a) {
+        return (argb & 0x00FFFFFF) | (Math.max(0, Math.min(255, a)) << 24);
     }
 }

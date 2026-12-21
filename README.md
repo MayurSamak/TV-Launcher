@@ -1,6 +1,6 @@
 # TV Launcher
 
-**A production-style Android TV home screen — stunning wallpaper, Jarvis voice assistant, live home panels, and 20 themes.**
+**A production-style Android TV home screen — stunning wallpaper, Jarvis voice assistant, live home panels, and 21 themes including Arc Orange.**
 
 Built by [Mayur Samak](https://github.com/MayurSamak) · Package `com.mytvhome` · Version 1.0
 
@@ -11,12 +11,45 @@ Built by [Mayur Samak](https://github.com/MayurSamak) · Package `com.mytvhome` 
 [![Themes](https://img.shields.io/badge/themes-20-blueviolet)](#highlights)
 [![Wallpapers](https://img.shields.io/badge/wallpapers-18%20%C3%97%208K-ff69b4)](#highlights)
 [![Jarvis](https://img.shields.io/badge/Jarvis-voice%20assistant-00bfff)](#jarvis-voice-commands)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 ---
 
-![TV Launcher home screen](docs/screenshot.jpg)
+![Latest home screen — all fixes](docs/screenshot-latest-final.jpg)
+
+![Redblood theme with Iron Man wallpaper](docs/screenshot-redblood-ironman.jpg)
+
 
 *Home screen — medium slim glass boxes, separate top icons and app tiles, Jarvis orb with no border, live side note, real Home Now.*
+
+## Contents
+
+- [Download](#download)
+- [Highlights](#highlights)
+- [Home Screen Layout](#home-screen-layout)
+- [Screenshots](#screenshots)
+- [Jarvis Voice Commands](#jarvis-voice-commands)
+- [Assistant Features](#assistant-features)
+- [Real Data, Not Fake](#real-data-not-fake)
+- [Control Website](#control-website-side-note--remote-control)
+- [Guest Mode](#guest-mode)
+- [Requirements](#requirements)
+- [Install](#install) — [Release](#from-release-recommended) · [ADB](#install-with-adb-pc--tv) · [Set as default](#set-as-default)
+- [Update](#update)
+- [Uninstall](#uninstall)
+- [Permissions](#permissions)
+- [Build From Source](#build-from-source)
+- [Repository Structure](#repository-structure)
+- [Privacy & Safety](#privacy--safety)
+- [Troubleshooting](#troubleshooting)
+- [Known Limitations](#known-limitations)
+- [FAQ](#faq)
+- [Roadmap](#roadmap)
+- [Contributing](#contributing)
+- [Credits](#credits)
+- [License](#license)
+
+---
 
 ## Download
 
@@ -62,9 +95,23 @@ After that, power-on and the Home button open this launcher every time.
 
 ---
 
-![20 themes storyboard](docs/themes.jpg)
+## Screenshots
 
-*Same wallpaper, different themes — neutral dark glass, accent and signature effect only, no colour wash. Top time/icons and Jarvis stay unchanged.*
+![Slim Jarvis home](docs/screenshot-4-slim-jarvis.jpg)
+
+*Slim layout with Jarvis.*
+
+![Medium glass Aura](docs/screenshot-5-medium-glass-aura.jpg)
+
+*Medium slim glass boxes, Aura theme.*
+
+![Separate apps and theme navigation](docs/screenshot-10-separate-apps.jpg)
+
+*Separate app tiles, theme-coloured Home/Jarvis tab, production top icons.*
+
+![Wallpaper neat fit](docs/screenshot-11-wallpaper-fit.jpg)
+
+*Wallpaper neat fit, full home screen edge-to-edge.*
 
 ## Jarvis Voice Commands
 
@@ -150,16 +197,112 @@ Guest mode keeps only apps, casting, cricket, and news. Settings, Play Store, Li
 
 Download `TV-Launcher.apk` from [Releases](https://github.com/MayurSamak/TV-Launcher/releases/latest), install it, then set it as the default launcher in-app.
 
-### With adb
+### Install with ADB (PC → TV)
+
+Use this if USB / Send Files to TV is not convenient. The TV and PC must be on the **same Wi-Fi / LAN**.
+
+#### 1. Install ADB on your PC
+
+- **Windows:** Download **SDK Platform-Tools** from Google (`developer.android.com/tools/releases/platform-tools`), unzip it (for example to `C:\platform-tools`), then open that folder in PowerShell / Command Prompt. Or install with `winget install Google.PlatformTools`, then reopen the terminal.
+- **macOS:** `brew install --cask android-platform-tools`
+- **Linux (Debian/Ubuntu):** `sudo apt install adb`
+
+Check it works:
+
+```bash
+adb version
+```
+
+#### 2. Turn on ADB debugging on the TV
+
+1. TV **Settings → About** → tap **Build** 7 times to unlock Developer options (wording varies by brand).
+2. **Settings → Developer options** → turn on **USB debugging** and, if shown, **Wireless debugging / Network debugging / ADB over network**.
+3. Find the TV IP: **Settings → Network → Wi-Fi/Ethernet → IP address** (example `192.168.1.50`).
+
+> Some TVs use a pairing code for Wireless debugging: choose **Pair device with pairing code** on the TV, then run `adb pair <TV-IP>:<pairing-port>` on the PC and enter the code shown. After pairing, use the normal connect port shown on the TV (often `5555`).
+
+#### 3. Connect and install
+
+Download `TV-Launcher.apk` from Releases to the PC first, then:
 
 ```bash
 adb connect <TV-IP>:5555
+adb devices
 adb install -r TV-Launcher.apk
 ```
+
+- `adb devices` should list the TV as `device` (not `offline` / `unauthorized`).
+- Accept the **Allow USB/wireless debugging?** prompt on the TV if it appears, then run the install command again.
+- `-r` reinstalls/updates while keeping app data.
+
+Optional — start the launcher from the PC:
+
+```bash
+adb shell am start -n com.mytvhome/.AvanHomeActivity
+```
+
+#### ADB troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `adb: command not found` | Platform-Tools is not installed or not on PATH — reopen the terminal, or run `adb` from inside the unzipped `platform-tools` folder |
+| `failed to connect` / `offline` | Same Wi-Fi on PC + TV, correct TV IP, Wireless/Network debugging ON; try `adb disconnect` then `adb connect <TV-IP>:5555` again |
+| `unauthorized` | Accept the debugging prompt on the TV screen |
+| `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | Old build was signed differently — uninstall the old launcher first, then install again |
+| Port is not `5555` | Use the IP:port shown under Wireless debugging on the TV |
+
+When finished, you can disconnect with `adb disconnect <TV-IP>:5555`. Turn Developer options / network debugging off afterwards if you do not use ADB regularly.
 
 ### Set as default
 
 Open the launcher → **Home Now → Set as default launcher** → approve the Android dialog once. Android requires that one system tap; no app can force itself default without it. On Xiaomi/Mi TV, also check Settings → Apps → Default apps → Home app if the dialog does not appear.
+
+
+---
+
+## Update
+
+The TV does **not** auto-update this launcher. To update:
+
+1. Download the newest `TV-Launcher.apk` from [Releases](https://github.com/MayurSamak/TV-Launcher/releases/latest).
+2. Install it over the old version (USB / Send Files to TV, or `adb install -r TV-Launcher.apk`).
+3. Your themes, side note, memory, and settings are kept, because it is the same app (`com.mytvhome`) with the same signing.
+
+Every push to `main` auto-builds and auto-creates a new Release, so the latest Release is always the newest build. If Android says the update is incompatible, the old build was signed differently — uninstall the old launcher first (see below), then install the new APK.
+
+---
+
+## Uninstall
+
+> **Set another launcher as default first.** If this is the only/default home app and you remove it, some TVs show a black screen until a home app is chosen again.
+
+1. TV **Settings → Apps → Default apps → Home app** → choose the stock launcher.
+2. Press **Home** once and confirm the stock home screen opens.
+3. **Settings → Apps → TV Launcher / MyTVHome → Uninstall**.
+
+Or with ADB:
+
+```bash
+adb uninstall com.mytvhome
+```
+
+---
+
+## Permissions
+
+Only these Android permissions are declared in `AndroidManifest.xml`:
+
+| Permission | Why it is needed |
+|---|---|
+| `INTERNET` | Weather, app deep links, home-server calls |
+| `ACCESS_NETWORK_STATE` | Real Home Now network state |
+| `ACCESS_WIFI_STATE` | Real Wi-Fi state and link speed in Home Now |
+| `RECORD_AUDIO` | Jarvis voice commands (only when you tap the orb / mic) |
+| `READ_CALENDAR` | Today's events in the Today panel (after you allow it) |
+| `RECEIVE_BOOT_COMPLETED` | Return to this home screen on power-on |
+| `KILL_BACKGROUND_PROCESSES` | Jarvis "close <app>" background stop |
+
+No location, contacts, storage, camera, or SMS permission is requested. The camera feature is declared optional for future hand gestures and is not read by this build.
 
 ---
 
@@ -198,7 +341,7 @@ TV-Launcher/
 │           │   ├── AvanHomeActivity.java   # Home screen + screens
 │           │   ├── MainActivity.java
 │           │   ├── OrbView.java             # Jarvis orb (always blue)
-│           │   ├── Theme.java               # 20 themes
+│           │   ├── Theme.java               # 21 themes
 │           │   ├── ThemeFxView.java         # Theme signature effects
 │           │   ├── TopIconView.java         # Top-right vector icons
 │           │   ├── VoiceCommandParser.java  # EN / Hindi / Hinglish
@@ -209,6 +352,8 @@ TV-Launcher/
 │           │   ├── BootReceiver.java        # Power-on home
 │           │   └── wallpaper/WallpaperCarousel.java
 │           └── res/
+├── docs/                            # README screenshots
+├── LICENSE                          # MIT (code only)
 └── README.md
 ```
 
@@ -236,6 +381,48 @@ TV-Launcher/
 | Weather/calendar empty | Check internet; tap "Allow calendar" once for events. |
 | Control website does not open | Same Wi-Fi as the TV, use the exact `http://<TV-IP>:8771/` from Settings. |
 
+
+---
+
+## Known Limitations
+
+- **No TV auto-update** — download the new Release APK and install it over the old one.
+- **Smart-home panels are sample-only** until a home server / Home Assistant is connected. Lights, car, energy, calendar/email feeds, presence, and phone approvals need that server.
+- **Netflix / Prime / Hotstar voice open** goes to title search; the streaming apps do not expose guaranteed autoplay, so you pick the result with the remote.
+- **"Close app"** stops the app in the background and returns home. Android does not let a launcher force-close another app's foreground process without accessibility/device-admin.
+- **Input switching** depends on the TV. Some TVs only switch source from their own Source button.
+- **Hand gestures** — stop/zoom actions are wired, but camera hand-tracking recognition is not in this build yet.
+- **Wallpapers are 8K upscales** (7680×4320 files) from smaller source images, so they are not native 8K detail.
+- **Voice** needs a speech recognizer on the TV; without one, Jarvis falls back to typed commands and chips.
+
+---
+
+## FAQ
+
+**Is it free?**
+Yes. The code is MIT licensed (see [License](#license)). Download the APK from Releases — there is no account, ads, or paid tier in the app.
+
+**Will it work on my TV?**
+Any Android TV / Google TV device on Android 5.0+ with a D-pad remote. Fire TV and other Android boxes may work, but the default-home behaviour varies by brand.
+
+**Does it replace my TV's home screen permanently?**
+No. It becomes default only after you approve Android's one system dialog, and you can switch back any time in TV Settings → Apps → Default apps → Home app.
+
+**Why is the APK about 52 MB?**
+Most of the size is the 18 bundled 8K wallpapers. The code itself is small.
+
+**Why can't I upload the APK to GitHub by hand?**
+GitHub's web upload limit is 25 MB per file. That is why Actions builds the APK and attaches it to a Release automatically — never upload the APK manually.
+
+**Do I need Home Assistant?**
+No. Home, apps, wallpapers, themes, Jarvis app commands, weather, calendar, side note, and guest mode work without it. Only real lights/scenes/music and live home data need a home server.
+
+**Is my data sent anywhere?**
+Weather comes from Open-Meteo. Calendar is read on the TV after you allow it. The control website is LAN-only on your home Wi-Fi. The TV holds no house passwords and no Home Assistant token.
+
+**Can guests see my things?**
+No. Guest mode shows only apps, casting, cricket, and news, and blocks Settings, Play Store, Lights, and memory by remote and by voice.
+
 ---
 
 ## Roadmap
@@ -245,6 +432,22 @@ TV-Launcher/
 - Live cricket and news feeds
 - Camera hand-gesture recognition
 - Hue / Sync Box edge lighting
+
+
+---
+
+## Contributing
+
+Issues and pull requests are welcome.
+
+1. Fork the repo and create a branch from `main`.
+2. Keep changes focused — one feature or fix per pull request.
+3. Match the existing style: plain Java, no new heavy dependencies, D-pad focus must keep working on every control.
+4. Test on a real Android TV / Google TV device if you can, and say in the pull request what you tested (device, Android version, remote/mic).
+5. Do not commit APKs, keystores, passwords, tokens, or copyrighted wallpaper/brand artwork. Replace wallpapers with your own in forks.
+6. Every push to `main` auto-builds and auto-releases, so keep `main` buildable.
+
+Found a bug? Open an [issue](https://github.com/MayurSamak/TV-Launcher/issues) with your TV model, Android version, what you pressed/said, and what happened. For a security problem, do not post tokens or private addresses in a public issue.
 
 ---
 
@@ -259,6 +462,8 @@ TV-Launcher/
 **Mayur Samak** — CSE (Cyber Security) student and creator-developer.
 GitHub: [@MayurSamak](https://github.com/MayurSamak)
 
-## Licence
+## License
 
-Personal project. Code is shared for learning and personal use; wallpaper and brand artwork remain the property of their owners.
+The **code** in this repository is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for the full text. You may use, copy, modify, merge, publish, distribute, sublicense, and sell copies of the code, as long as the copyright and permission notices are kept. The software is provided "as is", without warranty.
+
+**Not covered by MIT:** the bundled wallpaper images and any movie/series/game/brand artwork or logos. Those belong to their respective owners and are included for personal TV use only. If you fork or redistribute this project publicly, replace the wallpapers and brand artwork with your own.

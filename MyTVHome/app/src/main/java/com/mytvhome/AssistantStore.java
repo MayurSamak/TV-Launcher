@@ -29,6 +29,12 @@ public class AssistantStore {
     }
 
     // ---- language: auto | en | hi | hinglish --------------------------
+    /** Auto-ask "What can I do?" when the launcher opens (default on,
+     *  website Jarvis control can turn it off). */
+    public boolean autoAssistant() { return p.getBoolean("auto_assistant", true); }
+    public void setAutoAssistant(boolean on) {
+        p.edit().putBoolean("auto_assistant", on).apply();
+    }
     public String language() { return p.getString("language", "auto"); }
     public void setLanguage(String lang) { p.edit().putString("language", lang).apply(); }
 

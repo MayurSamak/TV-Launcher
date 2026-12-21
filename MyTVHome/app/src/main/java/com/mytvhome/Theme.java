@@ -49,6 +49,9 @@ public class Theme {
         new Theme("Midnight",      0xFF7FA8FF, 0xFF9D7BFF, 22, HALO, false),
         new Theme("Aurora",        0xFF6BFFC4, 0xFF5FE3FF, 26, HALO, false),
         new Theme("Sakura",        0xFFFFC4D6, 0xFFFFE29A, 28, PETALS, false),
+        // Arc Orange: Iron Man orange grading (MAYUR 2026-12-21) —
+        // arc-reactor orange -> gold, pairs with Iron Man wallpaper.
+        new Theme("Arc Orange",    0xFFFF7A1A, 0xFFFFC93D, 18, VIGNETTE, false),
         new Theme("Lava",          0xFFFF7A2E, 0xFFFFC93D, 14, VIGNETTE, false),
         new Theme("Ice",           0xFFBDEBFF, 0xFFFFFFFF, 24, FROST, false),
         new Theme("Forest",        0xFF7FD68A, 0xFFFFD76B, 20, PETALS, false),
