@@ -1,23 +1,23 @@
 # TV Launcher
 
-**A production-style Android TV home screen — stunning wallpaper, Jarvis voice assistant, live home panels, and 21 themes including Arc Orange.**
+**A production-style Android TV home screen — stunning wallpaper, Jarvis voice assistant, live home panels, and 25 themes including Gradient Pink-Orange and Arc Orange.**
 
-Built by [Mayur Samak](https://github.com/MayurSamak) · Package `com.mytvhome` · Version 1.0
+Built by [Mayur Samak](https://github.com/MayurSamak) · Package `com.mytvhome` · Version 1.1
 
 [![Build APK](https://github.com/MayurSamak/TV-Launcher/actions/workflows/build.yml/badge.svg)](https://github.com/MayurSamak/TV-Launcher/actions/workflows/build.yml)
 [![Latest Release](https://img.shields.io/github/v/release/MayurSamak/TV-Launcher?label=latest%20APK)](https://github.com/MayurSamak/TV-Launcher/releases/latest)
 [![Android TV](https://img.shields.io/badge/platform-Android%20TV-3DDC84)](#requirements)
 [![Java](https://img.shields.io/badge/Java-17-orange)](#build-from-source)
-[![Themes](https://img.shields.io/badge/themes-21-blueviolet)](#highlights)
+[![Themes](https://img.shields.io/badge/themes-25-blueviolet)](#highlights)
 [![Wallpapers](https://img.shields.io/badge/wallpapers-18%20%C3%97%208K-ff69b4)](#highlights)
 [![Jarvis](https://img.shields.io/badge/Jarvis-voice%20assistant-00bfff)](#jarvis-voice-commands)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 ---
 
-![Latest build](docs/build-21.jpg)
+![Latest build — v1.1](docs/latest.jpg)
 
-*Latest build*
+*Latest build — v1.1 (2026-12-23): transparent glass panels, top 5 icons, combined oval dock, Gradient Pink-Orange*
 
 ## Contents
 
@@ -63,17 +63,25 @@ After that, power-on and the Home button open this launcher every time.
 
 ## Highlights
 
-- **Stunning home screen** — medium slim glass boxes over a full-screen wallpaper, high transparency, wallpaper stays itself. No colour wash.
-- **18 wallpapers in 8K** (7680×4320) with a 30-minute carousel, crossfade, shuffle, and a wallpaper picker with thumbnails. Bigger source pixels first.
-- **21 production themes** — Aura, Glass, Redblood, Floora, Pinkblossom, Ocean, Sunset, Graphite, Neon, Gold, Midnight, Aurora, Sakura, Lava, Ice, Forest, Royal Purple, Cyberpunk, Minimal White, Cinematic Black, Arc Orange.
-  - Theme = accent + shape + signature effect (halo, frost, vignette, petals, neon) on neutral dark glass.
-  - Theme applies to **Home only**. Settings and inner screens stay neutral.
-  - Top time/icons stay neutral white in every theme. Jarvis orb stays default blue, with no border/frame.
-- **Separate everything** — top-right Monitor / Input / Wallpaper / Settings are four separate circular glass icons with the name below on a black pill. Bottom apps are separate tiles, no combined tab. Bottom navigation pills follow the selected theme.
-- **Bottom apps row** — YouTube, Netflix, Prime Video, Hotstar, Disney+, Spotify, JioCinema, Zee5, SonyLIV, Play Store, Settings, Default Launcher. Real installed icons when present, brand tiles otherwise.
-- **Jarvis voice assistant** — tap the orb or say a command in English, Hindi, or Hinglish.
-- **Live side note** — bigger live panel on Home, controlled from phone/PC through the built-in control website.
-- **Real Home Now + Today** — real network, device, storage, RAM, weather, clock, and calendar. No fake numbers.
+- **v1.1 performance fix** — smooth on low-end and all-brand Android TVs: wallpaper decoded to the TV's real resolution (not oversized 8K bitmaps), no invisible 60 fps layers, reduced orb/FX work, cached installed-app list, single-drawable glass with no heavy shadows.
+- **Auto-fit size** — layout scales to the real screen, so nothing is half-cut on 720p, 1080p or 4K TVs of any size. Android 5.0+ (minSdk 21).
+- **Full wallpaper, transparent glass** — wallpaper neat edge-to-edge full screen; Today, Live Side Note and Home Now are transparent glass with **no white border**, so the wallpaper shows through every section. No glass bar behind the top row, app row or dock.
+- **18 wallpapers** with a 30-minute carousel, crossfade and shuffle. Each wallpaper is centre-cropped and decoded exactly to the TV resolution — full screen, no stretch, no bars, no half image.
+- **25 production themes** — Gradient Pink-Orange, Aura, Glass, Redpill, Flower Lotus, Redblood, Ocean, Sunset, Mint, Gold, Midnight, Floora, Pinkblossom, Graphite, Neon, Aurora, Sakura, Arc Orange, Lava, Ice, Forest, Royal Purple, Cyberpunk, Minimal White, Cinematic Black.
+  - Panels stay neutral transparent glass — no colour wash over the wallpaper.
+  - Colour lives on the selected dock pill, the **Set as default launcher** oval button and panel-title accents. Gradient Pink-Orange grading: light pink `#F58C9D` → coral-red `#F26060` → orange `#F78E3B`.
+  - Top icons stay neutral white in every theme. Jarvis orb stays fixed blue, with no border/frame.
+  - Theme choice is saved on the TV and survives restart.
+- **Top 5 icons** — Monitor · Input · Wallpaper · Theme · Settings: neat, same size, centred in their circles, straight line over Home Now, labels aligned. Each opens instantly as a popup overlay with an ✕ close button; Back also closes. No glass behind them.
+- **Apps — only "+" to start** — no pre-set app row. The row starts with a single separate **+ Add app** tile. Tap it to pick from your installed TV apps; added apps show their **real original icons**, launch the real app, stay in the order you added them, and long-press removes one. App tiles are separate with gaps — no tab/bar behind them.
+- **One combined oval dock** — Home · Jarvis · Lights · Media · Music · Cricket · News · Settings in a single oval capsule on the wallpaper. The selected option is a matching oval pill with the theme gradient. Big readable labels with drawn vector icons (visible on every TV font).
+- **Explicit D-pad focus** — focus moves correctly top icons ↔ Jarvis orb ↔ suggestion chips ↔ apps ↔ dock, keeps its column, lands inside opened screens/popups, and Back returns Home. Selected item shows a subtle white ring + soft glow — never a full white wash, app colours stay visible.
+- **Jarvis OFF by default** — no auto-ask, no wake listening at start. Jarvis activates only on **hold-OK (600 ms)**, the remote mic key, the Jarvis tab mic, or the phone/PC control website. On app open it only speaks the greeting: *"Hey, User. Welcome to Launcher!"*
+- **Opening splash + new icon** — the yellow Need for Speed car photo shows immediately when the app opens and fades after about 2.2 s (any key/tap skips); after that, only the wallpaper carousel. New red/blue app icon, round/adaptive icon and TV banner.
+- **Lightweight transitions** — 200–240 ms fade/rise/scale for popups, tabs and returning Home; hardware transforms only, no heavy blur, so low-end TVs stay smooth.
+- **Live side note** — live panel on Home, controlled from phone/PC through the built-in control website.
+- **Real Home Now + Today** — real network, device, storage, RAM, clock and calendar. **Real weather** from Open-Meteo (Sirsi): fetched on open, refreshed every 30 minutes, cached and shown instantly; only a never-loaded offline state is labelled offline. No fake numbers, no "SAMPLE" on real data.
+- **Music / Cricket / News work** — real buttons: Open Spotify, Music on YouTube, Cricket live/highlights on YouTube, News live/top news on YouTube. Lights and live scores/headlines stay sample-labelled until a home server is connected.
 - **Guest mode** — apps, casting, cricket, and news only. Nothing private.
 - **Default launcher** — HOME role request + boot receiver, so the TV returns home on power-on.
 
@@ -83,16 +91,20 @@ After that, power-on and the Home button open this launcher every time.
 
 | Area | What is there |
 |---|---|
-| Top left | Date and live weather |
-| Top right | Who's home, bell, **bold time**, Monitor / Input / Wallpaper / Settings icons (separate, name below) |
-| Left | Today (weather + calendar) and the big **LIVE side note** |
-| Centre | **HOME**, Jarvis orb (blue, no border), greeting, Jarvis suggestions |
-| Right | Home Now — real device/network/storage, set-as-default option |
-| Bottom | Separate app tiles, then Home · Jarvis · Lights · Media Wall · Music · Cricket · News · More · Settings pills |
+| Top left | Date/day (same size as the time) and live weather |
+| Top right | Home label, **time**, then the **top 5 icons** — Monitor · Input · Wallpaper · Theme · Settings — neat straight line over Home Now, directly on the wallpaper, no glass behind |
+| Left | **Today** (real weather + calendar + clock) and **Live Side Note** — transparent glass, no border |
+| Centre | Single **HOME** heading, Jarvis orb (blue, no border, OFF until hold-OK), **JARVIS SUGGESTS** centred with suggestion chips in one neat row, no overlap |
+| Right | **Home Now** — real Wi-Fi, device, storage/RAM, installed apps, default-launcher state, and the oval gradient **Set as default launcher** button |
+| Bottom | Separate app tiles starting with only **+ Add app** (real icons for apps you add), then the **one combined oval dock**: Home · Jarvis · Lights · Media · Music · Cricket · News · Settings |
 
 ---
 
 ## Screenshots
+
+![Latest build — v1.1](docs/latest.jpg)
+
+**Latest build — v1.1 (2026-12-23)** — Transparent glass panels with no border, top 5 icons over Home Now, one combined oval dock with oval gradient selected pill, only "+" Add app tile, Jarvis suggests centred. Theme: Gradient Pink-Orange · Wallpaper: Iron Man.
 
 ![Fourth build](docs/build-04.jpg)
 
@@ -110,13 +122,13 @@ After that, power-on and the Home button open this launcher every time.
 
 **Eleventh build** — Separate top icons, real Home Now/Today, Set as default launcher. Theme: Aurora · Wallpaper: wallpaper-32.
 
-![Latest build](docs/build-21.jpg)
+![Previous build](docs/build-21.jpg)
 
-**Latest build** — White icons, themed titles, no underline, Jarvis photo orb, aligned top icons, more vertical space, QR/PIN remote. Theme: Redblood · Wallpaper: wallpaper-37 Iron Man Red.
+**Previous build (v1.0)** — White icons, themed titles, no underline, Jarvis photo orb, aligned top icons, more vertical space, QR/PIN remote. Theme: Redblood · Wallpaper: wallpaper-37 Iron Man Red.
 
 ## Jarvis Voice Commands
 
-Tap the orb (D-pad OK) or open Jarvis and type. Examples:
+Jarvis is **OFF at start** — no auto-ask and no wake listening. Activate it with **hold-OK (600 ms)**, the remote mic key, the Jarvis tab mic, or the phone/PC control website, then speak or type. On app open Jarvis only speaks the greeting *"Hey, User. Welcome to Launcher!"* Examples:
 
 | Say | What happens |
 |---|---|
@@ -185,7 +197,9 @@ Guest mode keeps only apps, casting, cricket, and news. Settings, Play Store, Li
 
 ## Requirements
 
-- Android TV / Google TV device, Android 5.0+ (minSdk 21)
+- Android TV / Google TV device, **Android 5.0+** (minSdk 21) — almost every Android TV version, including old low-end models
+- **Any screen size/resolution** — 720p, 1080p and 4K auto-fit, nothing half-cut
+- Non-Android TVs (Samsung Tizen, LG webOS) cannot install APKs, so this launcher cannot run there
 - D-pad remote
 - Internet for weather and app deep links
 - Optional: microphone for voice, Home Assistant / home server for smart-home features
@@ -298,7 +312,7 @@ Only these Android permissions are declared in `AndroidManifest.xml`:
 | `INTERNET` | Weather, app deep links, home-server calls |
 | `ACCESS_NETWORK_STATE` | Real Home Now network state |
 | `ACCESS_WIFI_STATE` | Real Wi-Fi state and link speed in Home Now |
-| `RECORD_AUDIO` | Jarvis voice commands (only when you tap the orb / mic) |
+| `RECORD_AUDIO` | Jarvis voice commands (only after hold-OK / mic activation — Jarvis is OFF at start) |
 | `READ_CALENDAR` | Today's events in the Today panel (after you allow it) |
 | `RECEIVE_BOOT_COMPLETED` | Return to this home screen on power-on |
 | `KILL_BACKGROUND_PROCESSES` | Jarvis "close <app>" background stop |
@@ -342,9 +356,11 @@ TV-Launcher/
 │           │   ├── AvanHomeActivity.java   # Home screen + screens
 │           │   ├── MainActivity.java
 │           │   ├── OrbView.java             # Jarvis orb (always blue)
-│           │   ├── Theme.java               # 21 themes
+│           │   ├── Theme.java               # 25 themes
 │           │   ├── ThemeFxView.java         # Theme signature effects
-│           │   ├── TopIconView.java         # Top-right vector icons
+│           │   ├── TopIconView.java         # Top 5 vector icons
+│           │   ├── DockIconDrawable.java    # Dock vector icons
+│           │   ├── PanelIconView.java       # Today/Home Now row icons
 │           │   ├── VoiceCommandParser.java  # EN / Hindi / Hinglish
 │           │   ├── Assistant.java
 │           │   ├── AssistantStore.java      # Memory, brief, approvals
@@ -353,7 +369,7 @@ TV-Launcher/
 │           │   ├── BootReceiver.java        # Power-on home
 │           │   └── wallpaper/WallpaperCarousel.java
 │           └── res/
-├── docs/                            # README screenshots
+├── docs/                            # README screenshots (latest.jpg = v1.1)
 ├── LICENSE                          # MIT (code only)
 └── README.md
 ```
@@ -468,3 +484,19 @@ GitHub: [@MayurSamak](https://github.com/MayurSamak)
 The **code** in this repository is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for the full text. You may use, copy, modify, merge, publish, distribute, sublicense, and sell copies of the code, as long as the copyright and permission notices are kept. The software is provided "as is", without warranty.
 
 **Not covered by MIT:** the bundled wallpaper images and any movie/series/game/brand artwork or logos. Those belong to their respective owners and are included for personal TV use only. If you fork or redistribute this project publicly, replace the wallpapers and brand artwork with your own.
+
+## v1.1 — 2026-12-23
+
+- **Performance** — fixed lag on low-end/all-brand TVs: wallpaper decoded to TV resolution, invisible 60 fps weather layer removed, orb/FX reduced, glass simplified, shadows removed, app list cached.
+- **Auto-fit** — every TV size/resolution (720p/1080p/4K) fits neat, nothing half-cut; date/day and time same size.
+- **D-pad** — explicit focus rows top icons ↔ orb ↔ chips ↔ apps ↔ dock; focus lands in popups/screens; Back returns Home; subtle white ring selection, no white wash.
+- **Top 5 icons** — Monitor · Input · Wallpaper · Theme · Settings, neat aligned over Home Now, instant popup overlays with ✕, no glass behind.
+- **Transparent glass** — Today, Live Side Note and Home Now show the wallpaper through, no white border; full wallpaper edge-to-edge.
+- **Apps** — starts with only "+" Add app; real installed-app icons, real launch, saved order, long-press remove; separate tiles, no bar behind.
+- **Combined oval dock** — Home · Jarvis · Lights · Media · Music · Cricket · News · Settings in one oval tab; selected option oval gradient pill; Music/Cricket/News real buttons.
+- **25 themes** — including Gradient Pink-Orange (`#F58C9D` → `#F26060` → `#F78E3B`), Aura, Glass, Redpill, Flower Lotus, Ocean, Sunset, Mint, Gold, Midnight; real gradient swatches, choice saved.
+- **Real weather** — Open-Meteo Sirsi, refresh 30 min, cached instantly, no false "SAMPLE" label.
+- **Jarvis** — OFF at start, hold-OK / mic / control website only; greeting "Hey, User. Welcome to Launcher!" on open; suggestions centred, no overlap.
+- **Splash + icon** — yellow car splash on open (key/tap skips), new red/blue app icon + TV banner.
+- **Wallpaper carousel** — full-screen centre-crop at exact TV resolution, no half/corrupted wallpaper.
+- **Compatibility** — Android 5.0+ Android TV/Google TV; 720p/1080p/4K size fit.

@@ -31,7 +31,7 @@ public class PanelIconView extends View {
         super(c);
         this.kind = kind;
         this.accent = accent;
-        tile.setColor(0x590B0E14);
+        tile.setColor(0x800B0E14); // darker tile so white icon stands out
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeCap(Paint.Cap.ROUND);
         stroke.setStrokeJoin(Paint.Join.ROUND);
@@ -73,7 +73,7 @@ public class PanelIconView extends View {
         cv.drawCircle(w - 7.5f * d, 7.5f * d, 2.2f * d, fill);
 
         float cx = w / 2f, cy = h / 2f, u = Math.min(w, h) / 44f; // unit (44dp tile)
-        stroke.setStrokeWidth(2f * u);
+        stroke.setStrokeWidth(2.7f * u); // bold white icon, clearly visible
         stroke.setColor(0xFFFFFFFF);
         fill.setColor(0xFFFFFFFF); // white icon
         switch (kind) {

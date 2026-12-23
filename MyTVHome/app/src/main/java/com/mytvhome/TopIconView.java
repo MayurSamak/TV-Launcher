@@ -9,11 +9,12 @@ import android.graphics.RectF;
 import android.view.View;
 
 /** Production-grade top-right icons, drawn as crisp vector strokes
- *  (no font glyphs, so Monitor/Input/Wallpaper/Settings all share
- *  one stroke weight, size and optical centre). White icon on dark glass
- *  circle in every theme; focus = white ring. */
+ *  (no font glyphs, so Monitor/Input/Wallpaper/Theme/Settings all
+ *  share one stroke weight, size and optical centre). White icon on
+ *  dark glass circle in every theme; focus = white ring. */
 public class TopIconView extends View {
-    public static final int MONITOR = 0, INPUT = 1, WALLPAPER = 2, SETTINGS = 3;
+    public static final int MONITOR = 0, INPUT = 1, WALLPAPER = 2,
+            SETTINGS = 3, THEME = 4;
     private final int type;
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -24,11 +25,19 @@ public class TopIconView extends View {
         this.type = type;
         setFocusable(true);
         setClickable(true);
-        setElevation(6f);
+        setElevation(0f); // shadow drawn in onDraw, no elevation pass
         icon.setStyle(Paint.Style.STROKE);
         icon.setStrokeCap(Paint.Cap.ROUND);
         icon.setStrokeJoin(Paint.Join.ROUND);
         icon.setColor(Color.WHITE); // white icon
+    }
+
+    /** Always square, so all 5 circles are the same size and the
+     *  glyph centre is the circle centre (MAYUR 2026-12-23). */
+    @Override protected void onMeasure(int wSpec, int hSpec) {
+        int s = Math.min(MeasureSpec.getSize(wSpec),
+                MeasureSpec.getSize(hSpec));
+        setMeasuredDimension(s, s);
     }
 
     @Override protected void onFocusChanged(boolean focused, int dir,
@@ -41,72 +50,94 @@ public class TopIconView extends View {
         super.onDraw(cv);
         float w = getWidth(), h = getHeight();
         float cx = w / 2f, cy = h / 2f, r = Math.min(w, h) / 2f - 2f;
+        if (isFocused()) {
+            // Real-TV selected overlay (MAYUR 2026-12-23): subtle
+            // soft glow AROUND the disc only — no full white wash
+            // over the icon. Disc stays dark glass, glyph white.
+            fill.setShader(new android.graphics.RadialGradient(cx, cy, r * 1.35f,
+                    new int[]{0x00FFFFFF, 0x38FFFFFF, 0x00FFFFFF},
+                    new float[]{0.72f, 0.88f, 1f},
+                    android.graphics.Shader.TileMode.CLAMP));
+            cv.drawCircle(cx, cy, r * 1.35f, fill);
+            fill.setShader(null);
+        }
         // soft drop shadow
         fill.setColor(0x40000000);
         cv.drawCircle(cx, cy + r * 0.06f, r, fill);
-        // dark glass disc so the icon itself is white (no theme at top)
-        fill.setColor(isFocused() ? 0xE61A1E26 : 0xCC11141A);
+        // dark glass disc always, focused or not (no white wash)
+        fill.setColor(0x9911141A); // darker disc so white glyph stands out
         cv.drawCircle(cx, cy, r, fill);
         stroke.setStyle(Paint.Style.STROKE);
-        stroke.setStrokeWidth(Math.max(1.5f, r * 0.045f));
+        // selected = clean white ring around the dark disc
+        stroke.setStrokeWidth(isFocused() ? Math.max(2.5f, r * 0.07f)
+                : Math.max(1.5f, r * 0.045f));
         stroke.setColor(isFocused() ? Color.WHITE : 0x59FFFFFF);
         cv.drawCircle(cx, cy, r - stroke.getStrokeWidth() / 2f, stroke);
-        if (isFocused()) { // second hairline ring, production focus
-            stroke.setStrokeWidth(Math.max(1f, r * 0.03f));
-            stroke.setColor(0x66FFFFFF);
-            cv.drawCircle(cx, cy, r - r * 0.10f, stroke);
-        }
-        float u = r / 26f; // design unit: icon box ~26dp in 52dp circle
-        icon.setStrokeWidth(2.2f * u);
+        // One shared optical box for all 5 glyphs (MAYUR 2026-12-23):
+        // every icon spans cx-11u..cx+11u and cy-11u..cy+11u, so all
+        // five are the same size and perfectly centred in the circle.
+        float u = r / 21f;
+        icon.setStrokeWidth(2.7f * u); // bold white glyph, clearly visible
+        icon.setColor(Color.WHITE); // white glyph always, dark disc
         switch (type) {
-            case MONITOR: {
-                RectF s = new RectF(cx - 11 * u, cy - 8 * u, cx + 11 * u, cy + 6 * u);
+            case MONITOR: { // screen + stand, bounds -11u..+11u both axes
+                RectF s = new RectF(cx - 11 * u, cy - 11 * u, cx + 11 * u, cy + 4 * u);
                 cv.drawRoundRect(s, 2.5f * u, 2.5f * u, icon);
-                cv.drawLine(cx, cy + 6 * u, cx, cy + 10 * u, icon);
-                cv.drawLine(cx - 6 * u, cy + 11 * u, cx + 6 * u, cy + 11 * u, icon);
+                cv.drawLine(cx, cy + 4 * u, cx, cy + 8 * u, icon);
+                cv.drawLine(cx - 6 * u, cy + 10.5f * u, cx + 6 * u, cy + 10.5f * u, icon);
                 break;
             }
             case INPUT: { // arrow entering an open bracket (source)
                 Path p = new Path();
-                p.moveTo(cx + 2 * u, cy - 10 * u);
-                p.lineTo(cx + 11 * u, cy - 10 * u);
-                p.lineTo(cx + 11 * u, cy + 10 * u);
-                p.lineTo(cx + 2 * u, cy + 10 * u);
+                p.moveTo(cx + 2 * u, cy - 11 * u);
+                p.lineTo(cx + 11 * u, cy - 11 * u);
+                p.lineTo(cx + 11 * u, cy + 11 * u);
+                p.lineTo(cx + 2 * u, cy + 11 * u);
                 cv.drawPath(p, icon);
-                cv.drawLine(cx - 11 * u, cy, cx + 5 * u, cy, icon);
+                cv.drawLine(cx - 11 * u, cy, cx + 6 * u, cy, icon);
                 Path head = new Path();
-                head.moveTo(cx - 1 * u, cy - 5 * u);
-                head.lineTo(cx + 5 * u, cy);
-                head.lineTo(cx - 1 * u, cy + 5 * u);
+                head.moveTo(cx, cy - 5.5f * u);
+                head.lineTo(cx + 6 * u, cy);
+                head.lineTo(cx, cy + 5.5f * u);
                 cv.drawPath(head, icon);
                 break;
             }
             case WALLPAPER: { // image: frame + mountain + sun
-                RectF s = new RectF(cx - 11 * u, cy - 9 * u, cx + 11 * u, cy + 9 * u);
+                RectF s = new RectF(cx - 11 * u, cy - 11 * u, cx + 11 * u, cy + 11 * u);
                 cv.drawRoundRect(s, 2.5f * u, 2.5f * u, icon);
                 Path m = new Path();
-                m.moveTo(cx - 11 * u, cy + 6 * u);
+                m.moveTo(cx - 11 * u, cy + 6.5f * u);
                 m.lineTo(cx - 4 * u, cy - 1 * u);
                 m.lineTo(cx + 1 * u, cy + 4 * u);
                 m.lineTo(cx + 5 * u, cy);
-                m.lineTo(cx + 11 * u, cy + 6 * u);
+                m.lineTo(cx + 11 * u, cy + 6.5f * u);
                 cv.drawPath(m, icon);
                 Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
-                dot.setColor(Color.WHITE);
-                cv.drawCircle(cx + 5.5f * u, cy - 4.5f * u, 1.8f * u, dot);
+                dot.setColor(icon.getColor());
+                cv.drawCircle(cx + 5.5f * u, cy - 5f * u, 1.8f * u, dot);
+                break;
+            }
+            case THEME: { // artist palette: ring + paint dots + thumb hole
+                cv.drawCircle(cx, cy, 11f * u, icon);
+                Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
+                dot.setColor(icon.getColor());
+                cv.drawCircle(cx - 5f * u, cy - 5f * u, 1.9f * u, dot);
+                cv.drawCircle(cx, cy - 6.5f * u, 1.9f * u, dot);
+                cv.drawCircle(cx + 5f * u, cy - 5f * u, 1.9f * u, dot);
+                cv.drawCircle(cx + 4f * u, cy + 4.5f * u, 2.6f * u, icon);
                 break;
             }
             default: { // SETTINGS gear: 8 teeth + hub
                 for (int i = 0; i < 8; i++) {
                     double a = Math.PI / 4 * i;
-                    float x1 = cx + (float) Math.cos(a) * 7.5f * u;
-                    float y1 = cy + (float) Math.sin(a) * 7.5f * u;
+                    float x1 = cx + (float) Math.cos(a) * 8f * u;
+                    float y1 = cy + (float) Math.sin(a) * 8f * u;
                     float x2 = cx + (float) Math.cos(a) * 11f * u;
                     float y2 = cy + (float) Math.sin(a) * 11f * u;
                     cv.drawLine(x1, y1, x2, y2, icon);
                 }
-                cv.drawCircle(cx, cy, 7.5f * u, icon);
-                cv.drawCircle(cx, cy, 3f * u, icon);
+                cv.drawCircle(cx, cy, 8f * u, icon);
+                cv.drawCircle(cx, cy, 3.2f * u, icon);
                 break;
             }
         }

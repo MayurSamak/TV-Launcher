@@ -41,6 +41,8 @@ import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.os.Bundle;
 import android.text.TextUtils;
+import android.util.DisplayMetrics;
+import android.util.TypedValue;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
@@ -111,7 +113,7 @@ public class AvanHomeActivity extends Activity {
     private WallpaperCarousel wallpaper;
     private TextView greeting, weatherLine, statusLine, whoLine, dateLine;
     private LinearLayout panel, navRow, homeLayout, todayPanel, homeNowPanel, suggestCol;
-    private LinearLayout utilityBar; // 4 neutral circular icons, top-right (no theme)
+    private LinearLayout utilityBar; // 5 neutral circular icons, top-right (no theme)
     private View themeFx; // theme light overlay: HOME ONLY (MAYUR 2026-12-21)
     private LinearLayout appsDock, appsDockRow; // bottom brand apps: separate tiles, NO combined dock/tab background (MAYUR 2026-12-21)
     private final java.util.List<Button> navButtons = new ArrayList<>();
@@ -140,11 +142,13 @@ public class AvanHomeActivity extends Activity {
      *  title underlines, and Set-as-default-launcher. Panel
      *  bodies/icons stay neutral dark glass / white. */
     private int[] themeGrading(int alpha) {
-        // No onHome() gate: selected bottom pill keeps grading
-        // on inner screens too; panel titles use it on Home.
-        return new int[]{withAlpha(blendWhite(theme.accent, 0.38f), alpha),
-                withAlpha(theme.accent, alpha),
-                withAlpha(theme.accent2, alpha)};
+        // Per-theme grading (MAYUR 2026-12-23): each theme's own
+        // 3-stop gradient on selected dock pill + Set-as-default.
+        // Gradient Pink-Orange = his approved uploaded grading.
+        // Panels stay dark glass, no wash over wallpaper.
+        return new int[]{withAlpha(theme.grade1, alpha),
+                withAlpha(theme.grade2, alpha),
+                withAlpha(theme.grade3, alpha)};
     }
     private int ink() { return onHome() && theme.light ? 0xFF14202A : Color.WHITE; }
     private ScrollView scrollPanel;
@@ -161,7 +165,7 @@ public class AvanHomeActivity extends Activity {
     // Assistant wake/sleep (MAYUR 2026-12-21): auto-asks on launcher
     // open, sleeps on no-reply / "sleep" / "don't want" / "off",
     // wakes on "Jarvis", hold-OK, orb tap, or the control website.
-    private boolean assistantAwake = true;
+    private boolean assistantAwake = false; // OFF until hold-OK / website (MAYUR 2026-12-23)
     private boolean greetingListen;   // listening for the auto-greet reply
     private boolean wakeListen;       // asleep: listening only for "Jarvis"
     private static boolean greetedThisProcess;
@@ -175,8 +179,39 @@ public class AvanHomeActivity extends Activity {
     private static final int REQ_CALENDAR = 43;
     private static final int REQ_HOME_ROLE = 44;
     private String weatherDetail = "Open-Meteo \u00B7 Sirsi";
+    private boolean weatherReal; // true once Open-Meteo (or its cache) loaded
+    private final Runnable weatherRefresh = new Runnable() {
+        @Override public void run() {
+            fetchWeather();
+            handler.postDelayed(this, 30L * 60 * 1000); // refresh 30 min
+        }
+    };
 
-    private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
+    // AUTO-FIT (MAYUR 2026-12-23): approved design canvas is
+    // ~1600x900dp. On a density-2 TV (960x540dp) the old fixed dp
+    // sizes overflowed = half-cut panels. uiScale shrinks/grows
+    // EVERY dp + text
+    // size to the real TV (720p Nokia, 1080p, 4K, any inch size) so
+    // Today / Live note / Home Now / Jarvis chips never clip.
+    private float uiScale = 1f;
+    private boolean lowEnd;
+    private View splashView;
+    private final java.util.List<View> chipButtons = new ArrayList<>();
+    private java.util.Map<String,String> appCache; // label->package, built once
+    private void computeUiScale() {
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        float wDp = dm.widthPixels / dm.density, hDp = dm.heightPixels / dm.density;
+        uiScale = Math.max(0.45f, Math.min(1.1f, Math.min(wDp / 1600f, hDp / 900f)));
+        long ram = 0;
+        try { ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+            ((ActivityManager) getSystemService(Context.ACTIVITY_SERVICE)).getMemoryInfo(mi);
+            ram = mi.totalMem; } catch (Exception ignore) {}
+        lowEnd = dm.widthPixels <= 1280 || (ram > 0 && ram <= 2200L * 1024 * 1024);
+    }
+    private int dp(int v) { return Math.max(1, (int) (v * uiScale
+            * getResources().getDisplayMetrics().density + 0.5f)); }
+    private void ts(TextView t, float sp) {
+        t.setTextSize(TypedValue.COMPLEX_UNIT_DIP, sp * uiScale); }
 
     /** Production glass box — SAME neutral dark glass in every theme
      *  (near-black translucent, white hairline, soft top highlight).
@@ -185,36 +220,27 @@ public class AvanHomeActivity extends Activity {
      *  themes get paler, clearer frosted fill. LayerDrawable:
      *  accent glow halo (outer, faint) + neutral fill + top light. */
     private Drawable glass(int r) {
+        // PERF (2026-12-23): ONE gradient drawable (was 3 stacked
+        // layers = 3x overdraw per panel on low-end GPU). Same look:
+        // neutral dark glass, white hairline, no colour wash.
         boolean themed = onHome();
         int rad = themed ? Math.min(r + 4, Math.min(theme.radius, 24)) : Math.min(r + 4, 20);
         boolean frost = themed && theme.effect == Theme.FROST && !theme.light;
         int[] fill = themed && theme.light
-                ? new int[]{0xD9F4F6F8, 0xC7E9EDF1}
-                : frost ? new int[]{0x24FFFFFF, 0x1610141C, 0x1A0C0F16}
-                        : new int[]{0x6610131A, 0x520B0E14, 0x5C090C11};
+                ? new int[]{0x73F4F6F8, 0x66E9EDF1}
+                : frost ? new int[]{0x2A141C26, 0x1F0C0F16}
+                        : new int[]{0x6610131A, 0x590B0E14}; // 35-40% tint: wallpaper shows through
         GradientDrawable body = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR, fill);
         body.setCornerRadius(dp(rad));
-        body.setStroke(dp(1), themed && theme.light ? 0x2E000000
-                : frost ? 0x47FFFFFF : 0x24FFFFFF); // white hairline
-        GradientDrawable glow = new GradientDrawable();
-        glow.setCornerRadius(dp(rad + 2));
-        glow.setColor(0x00000000);
-        glow.setStroke(dp(2), themed ? withAlpha(theme.accent, theme.light ? 34 : 20) : 0x14FFFFFF);
-        GradientDrawable topLight = new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{themed && theme.light ? 0x33FFFFFF : 0x1FFFFFFF, 0x00FFFFFF});
-        topLight.setCornerRadius(dp(rad));
-        LayerDrawable layers = new LayerDrawable(
-                new Drawable[]{glow, body, topLight});
-        layers.setLayerInset(1, dp(2), dp(2), dp(2), dp(2));
-        layers.setLayerInset(2, dp(3), dp(3), dp(3), dp(3));
-        return layers;
+        body.setStroke(Math.max(1, dp(1)), themed && theme.light ? 0x2E000000
+                : frost ? 0x47FFFFFF : 0x30FFFFFF);
+        return body;
     }
     private Drawable focusBg(Drawable normal, int r) {
         GradientDrawable f = new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{onHome() && theme.light ? 0xE6FFFFFF : 0xB30C0F16,
+                new int[]{onHome() && theme.light ? 0xE6FFFFFF : 0x730C0F16,
                         onHome() ? withAlpha(theme.accent, 34) : 0x33FFFFFF});
         f.setCornerRadius(dp(onHome() ? Math.min(r + 6, theme.radius) : r + 6));
         f.setStroke(dp(1), onHome() ? withAlpha(theme.accent, 190) : 0xCCFFFFFF); // accent ring Home only; neutral white inside
@@ -225,22 +251,26 @@ public class AvanHomeActivity extends Activity {
     }
     private TextView text(String s, int sp, int color) {
         TextView t = new TextView(this);
-        t.setText(s); t.setTextSize(sp);
+        t.setText(s); ts(t, sp);
         t.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
         t.setLineSpacing(0, 1.12f); t.setIncludeFontPadding(false);
         t.setTextColor(onHome() && theme.light && (color == Color.WHITE || color == 0xDDFFFFFF
                 || color == 0xBBFFFFFF || color == 0xEEFFFFFF || color == 0xCCFFFFFF)
                 ? ink() : color);
+        // Readability over transparent glass: soft shadow so white
+        // text stays clear on bright wallpaper (MAYUR 2026-12-23).
+        if (!(onHome() && theme.light))
+            t.setShadowLayer(dp(3), 0, dp(1), 0x99000000);
         return t;
     }
     private Button button(String label, View.OnClickListener click) {
         Button b = new Button(this);
-        b.setText(label); b.setTextSize(15); b.setTextColor(ink());
+        b.setText(label); ts(b, 15); b.setTextColor(ink());
         b.setAllCaps(false); b.setBackground(focusBg(glass(22), 22));
         b.setPadding(dp(16), dp(8), dp(16), dp(8));
         b.setFocusable(true);
         b.setOnFocusChangeListener((v, f) ->
-                v.animate().scaleX(f ? 1.04f : 1f).scaleY(f ? 1.04f : 1f).setDuration(160).start());
+                v.animate().scaleX(f ? 1.03f : 1f).scaleY(f ? 1.03f : 1f).setDuration(100).start());
         b.setOnClickListener(click);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.setMargins(dp(4), dp(3), dp(4), dp(3));
@@ -261,50 +291,58 @@ public class AvanHomeActivity extends Activity {
     /** Black highlight pill behind a top-icon name label. */
     private Drawable blackPill() {
         GradientDrawable g = new GradientDrawable();
-        g.setColor(0xD9000000); g.setCornerRadius(dp(10));
+        g.setColor(0x73000000); g.setCornerRadius(dp(10));
         g.setStroke(dp(1), 0x40FFFFFF);
         return g;
     }
     /** Top-right icon: crisp vector TopIconView, 52dp circle, same
-     *  stroke/optical centre for all 4 (production grade). Neutral
+     *  stroke/optical centre for all 5 (production grade). Neutral
      *  white in every theme — theme is NOT applied at the top. */
     private TopIconView utilityButton(int type, String desc, View.OnClickListener click) {
         TopIconView b = new TopIconView(this, type);
         b.setContentDescription(desc);
         b.setOnFocusChangeListener((v, f) -> {
             v.invalidate();
-            v.animate().scaleX(f ? 1.07f : 1f).scaleY(f ? 1.07f : 1f).setDuration(150).start();
+            if (f) v.bringToFront();
+            v.animate().scaleX(f ? 1.06f : 1f).scaleY(f ? 1.06f : 1f).setDuration(140).start();
         });
         b.setOnClickListener(click);
-        b.setLayoutParams(new LinearLayout.LayoutParams(dp(56), dp(56)));
+        b.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(48))); // slightly bigger top icons (MAYUR 2026-12-23)
         utilityButtons.add(b);
         return b;
     }
     /** Icon + its name BELOW it, name on a black highlight pill.
-     *  Alignment (MAYUR 2026-12-21): every one of the 4 items uses
+     *  Alignment (MAYUR 2026-12-21): every one of the 5 items uses
      *  the SAME fixed column, icon size, label size and centre line,
-     *  so Monitor/Input/Wallpaper/Settings sit in one straight row
+     *  so Monitor/Input/Wallpaper/Theme/Settings sit in one straight row
      *  with equal gaps — labels never touch or drift. */
     private LinearLayout utilityItem(int type, String name, View.OnClickListener click) {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         col.setClipChildren(false); col.setClipToPadding(false);
-        col.setLayoutParams(new LinearLayout.LayoutParams(dp(92), dp(92)));
+        // Equal-weight columns: 5 icons in one straight line,
+        // evenly spaced across the Home Now panel width below
+        // (MAYUR 2026-12-23).
+        col.setLayoutParams(new LinearLayout.LayoutParams(0, dp(80), 1f));
         TopIconView icon = utilityButton(type, name, click);
         LinearLayout.LayoutParams iconLp =
-                new LinearLayout.LayoutParams(dp(56), dp(56));
+                new LinearLayout.LayoutParams(dp(48), dp(48));
         iconLp.gravity = Gravity.CENTER_HORIZONTAL;
         col.addView(icon, iconLp);
         TextView label = new TextView(this);
-        label.setText(name); label.setTextSize(12); label.setLetterSpacing(0.02f); label.setIncludeFontPadding(false); label.setTextColor(Color.WHITE);
+        label.setText(name); ts(label, 12); label.setLetterSpacing(0.02f); label.setIncludeFontPadding(false); label.setTextColor(Color.WHITE);
         label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         label.setGravity(Gravity.CENTER);
         label.setSingleLine(true);
-        label.setBackground(blackPill()); // black highlight behind the name
-        label.setPadding(dp(4), 0, dp(4), 0);
+        label.setBackground(null); // no pill/glass behind name — directly on wallpaper (MAYUR 2026-12-23)
+        // Pill wraps its own text and centres under its icon, so the
+        // 5 labels sit in one straight line with clear gaps and never
+        // touch each other (MAYUR 2026-12-23).
+        label.setPadding(dp(8), 0, dp(8), 0);
+        label.setMaxWidth(dp(66));
         LinearLayout.LayoutParams llp =
-                new LinearLayout.LayoutParams(dp(88), dp(24));
+                new LinearLayout.LayoutParams(-2, dp(24));
         llp.gravity = Gravity.CENTER_HORIZONTAL;
         llp.setMargins(0, dp(6), 0, 0);
         col.addView(label, llp);
@@ -315,18 +353,27 @@ public class AvanHomeActivity extends Activity {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         bar.setClipChildren(false); bar.setClipToPadding(false);
-        // 4 icons fully SEPARATE: no combined tab/box behind them.
+        // 5 icons fully SEPARATE: no combined tab/box behind them.
         bar.setBackground(null);
         bar.setPadding(0, 0, 0, 0);
-        bar.setContentDescription("Monitor, input, wallpaper and settings");
+        bar.setContentDescription("Monitor, input, wallpaper, theme and settings");
         bar.addView(utilityItem(TopIconView.MONITOR, "Monitor", v -> show("Display")));
         bar.addView(utilityItem(TopIconView.INPUT, "Input", v -> show("Input")));
         bar.addView(utilityItem(TopIconView.WALLPAPER, "Wallpaper", v -> show("Wallpaper")));
+        // 5th top icon (MAYUR 2026-12-23): Theme opens the Themes
+        // popup instantly (isPopup -> overlay card + X close, focus
+        // lands inside, Back/X returns home). D-pad row wiring in
+        // wireFocus()/moveFocusRow() reads utilityButtons, so all
+        // 5 icons are wired left/right + down to the orb.
+        bar.addView(utilityItem(TopIconView.THEME, "Theme", v -> show("Themes")));
         bar.addView(utilityItem(TopIconView.SETTINGS, "Settings",
                 v -> { if (guest) { show("Guest"); status("Settings is not available in guest mode."); }
                        else show("Settings"); }));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-        lp.setMargins(dp(16), 0, 0, 0);
+        // Bar width = Home Now panel width (synced after layout
+        // below), so the 5 icons sit in one straight line neatly
+        // aligned over the Home Now panel (MAYUR 2026-12-23).
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(334), -2);
+        lp.setMargins(dp(12), 0, 0, 0); // Home/time nearer icons (MAYUR 2026-12-23)
         bar.setLayoutParams(lp);
         return bar;
     }
@@ -361,33 +408,39 @@ public class AvanHomeActivity extends Activity {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
         // Panels NEUTRAL (MAYUR 2026-12-21): plain dark glass,
-        // white hairline, NO theme grading wash. The theme colour
-        // highlight lives ONLY on the selected bottom option.
+        // NO theme grading wash. The theme colour highlight lives
+        // ONLY on the selected bottom option.
+        // NO BORDER LINE (MAYUR 2026-12-23): Today / Live Side Note /
+        // Home Now = transparent glass only, NO white border, NO
+        // inner highlight line. Wallpaper visible through, neat radius.
         GradientDrawable neutral = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{0xD90D1016, 0xC7080A0F, 0xCC0A0D12});
-        neutral.setCornerRadius(dp(18));
-        neutral.setStroke(dp(1), 0x33FFFFFF);
+                new int[]{0x590B0E14, 0x4D080A0F, 0x570A0D12}); // 30-35% tint: wallpaper clearly visible
+        neutral.setCornerRadius(dp(20));
+        // No stroke: no border line on side panels.
         c.setBackground(neutral);
         c.setClipToPadding(true); c.setClipChildren(true);
         c.setPadding(dp(20), dp(17), dp(20), dp(13));
-        TextView h = text(title, 11, theme.accent); // theme title (TODAY/HOME NOW/LIVE SIDE NOTE)
+        TextView h = text(title, 12, theme.grade2); // reference title: coral-red, TODAY/HOME NOW/LIVE SIDE NOTE
         h.setSingleLine(true); h.setEllipsize(TextUtils.TruncateAt.END);
         h.setMaxLines(1);
         h.setLetterSpacing(0.32f);
-        h.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        h.setPadding(0, 0, 0, dp(6));
+        h.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        h.setPadding(0, 0, 0, dp(10));
         c.addView(h);
         // No title underline (MAYUR 2026-12-21).
         return c;
     }
     private void infoRow(LinearLayout parent, String icon, String title, String sub) {
+        infoRow(parent, icon, title, sub, false);
+    }
+    private void infoRow(LinearLayout parent, String icon, String title, String sub, boolean homePanel) {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setClipToPadding(true); r.setClipChildren(true);
-        r.setPadding(0, dp(4), 0, dp(4));
-        r.setMinimumHeight(dp(56)); // every row same height: names align
+        r.setPadding(0, dp(homePanel ? 6 : 4), 0, dp(homePanel ? 6 : 4));
+        r.setMinimumHeight(dp(homePanel ? 58 : 50)); // reference row spacing on home panels
         // Production vector icon (PanelIconView) — same tile/stroke/
         // centre for every row, no unicode-glyph size mismatch.
         PanelIconView ic = new PanelIconView(this,
@@ -400,29 +453,34 @@ public class AvanHomeActivity extends Activity {
         col.setClipToPadding(true); col.setClipChildren(true);
         col.setPadding(dp(14), 0, 0, 0); // name column starts at same x
         col.setGravity(Gravity.CENTER_VERTICAL);
-        TextView rt = text(title, 16, Color.WHITE);
+        TextView rt = text(title, homePanel ? 17 : 16, Color.WHITE); // reference row-title size
         rt.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         rt.setSingleLine(true); rt.setMaxLines(1);
         rt.setEllipsize(TextUtils.TruncateAt.END);
+        rt.setMinimumWidth(0); col.setMinimumWidth(0); // never push past panel border
+        if (Build.VERSION.SDK_INT >= 26) // shrink long clock/date text to fit inside panel
+            rt.setAutoSizeTextTypeUniformWithConfiguration(
+                    Math.max(9, (int) (11 * uiScale)), Math.max(11, (int) ((homePanel ? 17 : 16) * uiScale)),
+                    1, TypedValue.COMPLEX_UNIT_DIP);
         rt.setIncludeFontPadding(false);
         rt.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-        col.addView(rt, new LinearLayout.LayoutParams(-1, dp(21))); // fixed name line
+        col.addView(rt, new LinearLayout.LayoutParams(-1, dp(homePanel ? 23 : 21))); // fixed name line
         if (sub != null && !sub.isEmpty()) {
-            TextView rs = text(sub, 13, 0xB3FFFFFF);
+            TextView rs = text(sub, homePanel ? 14 : 13, 0xCCFFFFFF); // reference detail size/brightness
             rs.setSingleLine(true); rs.setMaxLines(1);
             rs.setEllipsize(TextUtils.TruncateAt.END);
             rs.setIncludeFontPadding(false);
             rs.setPadding(0, dp(2), 0, 0);
             rs.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-            col.addView(rs, new LinearLayout.LayoutParams(-1, dp(18))); // fixed detail line
+            col.addView(rs, new LinearLayout.LayoutParams(-1, dp(homePanel ? 20 : 18))); // fixed detail line
         }
         // Weight is the fix: text column gets ONLY the panel width
         // left after the icon, so long titles/details ellipsize
         // inside the left/right section instead of overflowing it.
-        LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(0, dp(48), 1f);
+        LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(0, dp(homePanel ? 56 : 52), 1f);
         colLp.gravity = Gravity.CENTER_VERTICAL;
         r.addView(col, colLp);
-        parent.addView(r, new LinearLayout.LayoutParams(-1, dp(56))); // aligned row grid
+        parent.addView(r, new LinearLayout.LayoutParams(-1, dp(homePanel ? 58 : 50))); // aligned row grid
     }
 
     private ImageView wallpaperView() {
@@ -436,6 +494,7 @@ public class AvanHomeActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        computeUiScale();
         store = new HomeStore(this);
         theme = Theme.byName(store.themeName());
         assistant = new AssistantStore(this);
@@ -445,6 +504,10 @@ public class AvanHomeActivity extends Activity {
         root.setFitsSystemWindows(false); // wallpaper edge-to-edge, no bars
         root.setPadding(0, 0, 0, 0);
         weatherBg = new WeatherLoopView(this);
+        // PERF: animated weather canvas sat INVISIBLE under the
+        // wallpaper redrawing at 60fps forever. Hidden unless a
+        // weather preview explicitly turns it on.
+        weatherBg.setVisibility(View.GONE);
         root.addView(weatherBg, new FrameLayout.LayoutParams(-1, -1));
         videoBg = new VideoView(this);
         videoBg.setVisibility(View.GONE);
@@ -459,22 +522,12 @@ public class AvanHomeActivity extends Activity {
         root.addView(wallBack, new FrameLayout.LayoutParams(-1, -1));
         wallpaper = new WallpaperCarousel(this, wallFront, wallBack);
         wallpaper.start();
-        // Neutral readability scrim ONLY — black, no theme tint, so the
-        // wallpaper stays itself. Darker at edges/bottom for text,
-        // light in the centre. Theme character comes from ThemeFxView.
-        View scrim = new View(this);
-        GradientDrawable scrimBg = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{0x33000000, 0x14000000, 0x08000000,
-                        0x12000000, 0x38000000});
-        scrim.setBackground(scrimBg);
-        root.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
-        // Signature theme effect: Aura halo / Glass frost sheen /
-        // Redblood vignette / petals / neon brackets (low alpha).
-        themeFx = new ThemeFxView(this, theme);
-        root.addView(themeFx, new FrameLayout.LayoutParams(-1, -1));
+        // NO glass/scrim/effect layer behind the home screen
+        // (MAYUR 2026-12-23): wallpaper neat, aligned full screen
+        // edge-to-edge, nothing behind date/Home/time/top icons.
+        themeFx = null;
         overlayDim = new View(this);
-        overlayDim.setBackgroundColor(0x99050810);
+        overlayDim.setBackgroundColor(0x59050810); // light dim only: wallpaper still visible behind popup
         overlayDim.setVisibility(View.GONE);
         root.addView(overlayDim, new FrameLayout.LayoutParams(-1, -1));
 
@@ -483,35 +536,35 @@ public class AvanHomeActivity extends Activity {
         // Top time/icons stay, but NEUTRAL: no bar box, no theme colour
         // applied there (MAYUR 2026-12-20). Plain refined type over the
         // wallpaper; theme lives in panels/dock/focus below.
-        content.setPadding(dp(48), dp(26), dp(48), dp(22));
+        content.setBackground(null); // nothing behind home content
+        content.setPadding(dp(40), dp(18), dp(40), dp(14));
         LinearLayout topRow = new LinearLayout(this);
+        topRow.setBackground(null); // no glass/bar behind date, Home, time, 5 icons
         topRow.setOrientation(LinearLayout.HORIZONTAL);
         topRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout topLeft = new LinearLayout(this);
         topLeft.setOrientation(LinearLayout.VERTICAL);
-        dateLine = text("", 21, 0xFFFFFFFF); // date + day a little smaller (MAYUR 2026-12-21)
+        dateLine = text("", 38, 0xFFFFFFFF); // date/day SAME size as time (MAYUR 2026-12-23)
+        dateLine.setSingleLine(true);
+        dateLine.setEllipsize(android.text.TextUtils.TruncateAt.END);
         dateLine.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         dateLine.setIncludeFontPadding(false);
-        dateLine.setShadowLayer(8, 0, 1, 0x80000000);
         topLeft.addView(dateLine);
         weatherLine = text("", 15, 0xD9FFFFFF);
         weatherLine.setPadding(0, dp(3), 0, 0);
-        weatherLine.setShadowLayer(8, 0, 1, 0x80000000);
         topLeft.addView(weatherLine);
         topRow.addView(topLeft, new LinearLayout.LayoutParams(0, -2, 1f));
         whoLine = text("", 14, 0xD9FFFFFF);
-        whoLine.setShadowLayer(8, 0, 1, 0x80000000);
         topRow.addView(whoLine);
         TextView bell = text("  ● 3", 13, 0xFFFFC46B);
         topRow.addView(bell);
         TextClock clock = new TextClock(this);
         clock.setFormat12Hour("h:mm"); clock.setFormat24Hour("HH:mm");
-        clock.setTextSize(50); // time a little smaller, still bold (MAYUR 2026-12-21)
+        ts(clock, 38); // time SAME size as date/day (MAYUR 2026-12-23)
         clock.setTextColor(Color.WHITE);
         clock.setTypeface(Typeface.create("sans-serif", Typeface.BOLD)); // Time Bold
         clock.setIncludeFontPadding(false);
-        clock.setPadding(dp(20), 0, dp(6), 0);
-        clock.setShadowLayer(10, 0, 1, 0x80000000);
+        clock.setPadding(dp(20), 0, dp(2), 0);
         topRow.addView(clock);
         utilityBar = buildUtilityBar();
         topRow.addView(utilityBar);
@@ -526,50 +579,75 @@ public class AvanHomeActivity extends Activity {
         LinearLayout leftCol = new LinearLayout(this);
         leftCol.setOrientation(LinearLayout.VERTICAL);
         todayPanel = sidePanel("TODAY");
-        leftCol.addView(todayPanel, new LinearLayout.LayoutParams(dp(372), -2));
+        leftCol.addView(todayPanel, new LinearLayout.LayoutParams(-1, -2));
         sideNotePanel = sidePanel("SIDE NOTE");
-        sideNotePanel.setMinimumHeight(dp(210)); // live note: more space (MAYUR 2026-12-21)
+        sideNotePanel.setMinimumHeight(dp(0)); // compact note, screenshot proportions (MAYUR 2026-12-23)
         sideNotePanel.setPadding(dp(20), dp(17), dp(20), dp(13)); // same padding grid as TODAY/HOME NOW
-        LinearLayout.LayoutParams noteLp = new LinearLayout.LayoutParams(dp(372), -2);
+        LinearLayout.LayoutParams noteLp = new LinearLayout.LayoutParams(-1, -2);
         noteLp.setMargins(0, dp(12), 0, 0);
         leftCol.addView(sideNotePanel, noteLp);
-        homeLayout.addView(leftCol, new LinearLayout.LayoutParams(dp(372), -2));
+        homeLayout.addView(leftCol, new LinearLayout.LayoutParams(0, -2, 0.7f)); // 22% width like uploaded screenshot
         LinearLayout centre = new LinearLayout(this);
         centre.setOrientation(LinearLayout.VERTICAL);
         centre.setGravity(Gravity.CENTER_HORIZONTAL);
         // Jarvis section: NO border, NO frame, NO box — orb + text float
         // directly on the wallpaper in every theme.
-        centre.setPadding(dp(28), dp(18), dp(28), dp(18));
-        LinearLayout.LayoutParams centreLp = new LinearLayout.LayoutParams(0, -2, 1f);
+        centre.setPadding(dp(20), dp(6), dp(20), dp(6));
+        LinearLayout.LayoutParams centreLp = new LinearLayout.LayoutParams(0, -2, 1.7f); // wide centre, wallpaper visible
         centreLp.setMargins(dp(22), 0, dp(22), 0);
         orb = new OrbView(this);
         orb.setThemeColors(JARVIS_BLUE, JARVIS_BLUE_DEEP); // always default blue
         orb.setFocusable(true);
         orb.setClickable(true);
-        orb.setContentDescription("Jarvis orb — press OK and speak");
-        orb.setOnClickListener(v -> startListening());
+        orb.setContentDescription("Jarvis orb — hold OK to talk");
+        orb.setSleeping(true); // OFF at start (2026-12-23)
+        orb.setOnClickListener(v -> status("Jarvis is off — hold OK to talk, or wake from the control website."));
         orb.setOnFocusChangeListener((v, f) -> v.invalidate());
-        centre.addView(orb, new LinearLayout.LayoutParams(dp(168), dp(168))); // atom orb: rings need room
-        greeting = text("", 44, Color.WHITE);
+        LinearLayout.LayoutParams orbLp = new LinearLayout.LayoutParams(dp(150), dp(150));
+        orbLp.gravity = Gravity.CENTER_HORIZONTAL;
+        centre.addView(orb, orbLp); // atom orb, auto-fit size, centred
+        greeting = text("", 38, Color.WHITE);
+        greeting.setSingleLine(true); greeting.setMaxLines(1); // ONE "HOME" only, never double
         greeting.setGravity(Gravity.CENTER);
+        greeting.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         greeting.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         greeting.setLetterSpacing(0.22f);
         greeting.setPadding(0, dp(14), 0, 0);
-        greeting.setShadowLayer(16, 0, 2, 0x99000000);
-        centre.addView(greeting);
+        // Full centre-column width so HOME, JARVIS SUGGESTS and the
+        // chips row share one exact centre line (MAYUR 2026-12-23).
+        centre.addView(greeting, new LinearLayout.LayoutParams(-1, -2));
         TextView sugHead = text("JARVIS SUGGESTS", 11, JARVIS_BLUE);
-        sugHead.setGravity(Gravity.CENTER); sugHead.setLetterSpacing(0.34f);
+        sugHead.setGravity(Gravity.CENTER);
+        sugHead.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+        sugHead.setSingleLine(true);
+        sugHead.setLetterSpacing(0.34f);
         sugHead.setPadding(0, dp(14), 0, dp(8));
-        centre.addView(sugHead);
+        centre.addView(sugHead, new LinearLayout.LayoutParams(-1, -2));
+        // Suggestion chips: ONE horizontal row, equal cells, clear
+        // gaps — never overlap each other/HOME/panels/app row
+        // (MAYUR 2026-12-23).
         suggestCol = new LinearLayout(this);
-        suggestCol.setOrientation(LinearLayout.VERTICAL);
-        suggestCol.setGravity(Gravity.CENTER_HORIZONTAL);
-        centre.addView(suggestCol);
+        suggestCol.setOrientation(LinearLayout.HORIZONTAL);
+        suggestCol.setGravity(Gravity.CENTER);
+        suggestCol.setClipChildren(false); suggestCol.setClipToPadding(false);
+        centre.addView(suggestCol, new LinearLayout.LayoutParams(-1, -2));
         homeLayout.addView(centre, centreLp);
         homeNowPanel = sidePanel("HOME NOW");
-        homeLayout.addView(homeNowPanel, new LinearLayout.LayoutParams(dp(372), -2));
+        homeLayout.addView(homeNowPanel, new LinearLayout.LayoutParams(0, -2, 0.7f)); // 22% width like uploaded screenshot
+        // Keep the 5 top icons in one straight line exactly over
+        // the Home Now panel: same width, same left/right edges
+        // (top row and panel share the content right edge), at
+        // any TV size/resolution (MAYUR 2026-12-23).
+        homeNowPanel.addOnLayoutChangeListener((v, l, t, r, bot, ol, ot, orr, ob) -> {
+            int w = r - l;
+            if (w > 0 && utilityBar != null
+                    && utilityBar.getLayoutParams().width != w) {
+                utilityBar.getLayoutParams().width = w;
+                utilityBar.requestLayout();
+            }
+        });
         LinearLayout.LayoutParams homeLp = new LinearLayout.LayoutParams(-1, 0, 1f);
-        homeLp.setMargins(0, 0, 0, dp(44)); // MORE vertical space: Side Note/Home Now -> apps set (final approved 2026-12-21)
+        homeLp.setMargins(0, 0, 0, dp(18)); // MORE vertical space: Side Note/Home Now -> apps set (final approved 2026-12-21)
         content.addView(homeLayout, homeLp);
 
         scrollPanel = new ScrollView(this);
@@ -590,45 +668,57 @@ public class AvanHomeActivity extends Activity {
         appsDockRow = new LinearLayout(this);
         appsDockRow.setOrientation(LinearLayout.HORIZONTAL);
         appsDockRow.setGravity(Gravity.CENTER);
+        // App section is SEPARATE individual tiles (MAYUR 2026-12-23):
+        // no full tab/bar/box behind them at any level, gaps between
+        // tiles, wallpaper shows through the gaps. Clip off so the
+        // white-light selection glow/scale is never cut.
+        appsDockRow.setBackground(null);
+        appsDockRow.setClipChildren(false); appsDockRow.setClipToPadding(false);
         HorizontalScrollView appsScroll = new HorizontalScrollView(this);
         appsScroll.setHorizontalScrollBarEnabled(false);
+        appsScroll.setBackground(null);
+        appsScroll.setClipChildren(false); appsScroll.setClipToPadding(false);
         appsDock = new LinearLayout(this);
         appsDock.setOrientation(LinearLayout.HORIZONTAL);
         appsDock.setGravity(Gravity.CENTER);
-        appsDock.setPadding(dp(4), dp(4), dp(4), dp(4));
-        appsDock.setBackground(null); // SEPARATE tiles only — no combined tab/dock box behind apps (MAYUR 2026-12-21)
+        appsDock.setPadding(dp(10), dp(10), dp(10), dp(10));
+        appsDock.setBackground(null); // SEPARATE tiles only — no combined tab/dock box behind apps
+        appsDock.setClipChildren(false); appsDock.setClipToPadding(false);
         appsScroll.addView(appsDock);
         appsDockRow.addView(appsScroll, new LinearLayout.LayoutParams(-2, -2));
         LinearLayout.LayoutParams appsLp = new LinearLayout.LayoutParams(-1, -2);
-        appsLp.setMargins(0, dp(6), 0, dp(36)); // MORE vertical space: apps set -> Home/Jarvis nav set (final approved 2026-12-21)
+        appsLp.setMargins(0, dp(4), 0, dp(16)); // MORE vertical space: apps set -> Home/Jarvis nav set (final approved 2026-12-21)
         content.addView(appsDockRow, appsLp);
 
-        // Bottom: floating centred glass nav dock only (time/icons are
-        // at the top, neutral). Production-website footer vibe.
+        // Bottom: ONE COMBINED dock tab (MAYUR 2026-12-23):
+        // Home, Jarvis and all options together inside a single
+        // oval capsule/bar, like his original approved screenshot.
+        // Selected option = pink-orange grading pill inside it.
         LinearLayout dockRow = new LinearLayout(this);
         dockRow.setOrientation(LinearLayout.HORIZONTAL);
         dockRow.setGravity(Gravity.CENTER);
+        dockRow.setBackground(null);
         dockRow.setClipChildren(false); dockRow.setClipToPadding(false);
         navRow = new LinearLayout(this);
         navRow.setOrientation(LinearLayout.HORIZONTAL);
         // Bottom icon set alignment fixed (MAYUR 2026-12-21): ONE
-        // neat oval (capsule) dock, centred, with every option in
-        // an EQUAL-WIDTH cell (weight 1 in buildNav) so icon+name
+        // neat centred combined capsule, every option in an
+        // EQUAL-WIDTH cell (weight 1 in buildNav) so icon+name
         // sit on one straight centre line — no option wider, no
-        // selected pill clipped square at the dock edge, Settings
-        // never touches the right curve. No scroll view: the dock
+        // selected pill clipped at the row edge. No scroll view: the dock
         // always fits and stays centred on every screen size.
-        GradientDrawable dock = new GradientDrawable();
-        dock.setColor(0xE60B0E14);
-        dock.setCornerRadius(dp(30)); // capsule oval: radius = half dock height (48 option + 6+6 padding)
-        dock.setStroke(dp(1), 0x40FFFFFF);
-        navRow.setBackground(dock);
-        navRow.setPadding(dp(8), dp(6), dp(8), dp(6));
+        GradientDrawable dockCapsule = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{0xD90A0C11, 0xCC07090D, 0xD9090B10}); // dark glass capsule
+        dockCapsule.setCornerRadius(dp(29)); // TRUE OVAL capsule: radius = half of 58dp dock height (reference proportions)
+        dockCapsule.setStroke(Math.max(1, dp(1)), 0x59FFFFFF); // thin light outline
+        navRow.setBackground(dockCapsule); // ONE combined tab for all options
+        navRow.setPadding(dp(10), dp(6), dp(10), dp(6));
         navRow.setGravity(Gravity.CENTER_VERTICAL);
         navRow.setClipChildren(false); navRow.setClipToPadding(false);
-        dockRow.addView(navRow, new LinearLayout.LayoutParams(-1, dp(60)));
-        LinearLayout.LayoutParams dockLp = new LinearLayout.LayoutParams(-1, dp(60));
-        dockLp.setMargins(dp(72), 0, dp(72), 0); // centred oval, equal space both sides
+        dockRow.addView(navRow, new LinearLayout.LayoutParams(-1, dp(58)));
+        LinearLayout.LayoutParams dockLp = new LinearLayout.LayoutParams(-1, dp(58));
+        dockLp.setMargins(dp(140), 0, dp(140), 0); // reference width: centred capsule, equal space both sides
         content.addView(dockRow, dockLp);
         root.addView(content, new FrameLayout.LayoutParams(-1, -1));
         // Remote touchpad cursor (control website): hidden until the
@@ -644,16 +734,26 @@ public class AvanHomeActivity extends Activity {
                 path.lineTo(7 * u, 15.5f * u); path.lineTo(10 * u, 22 * u);
                 path.lineTo(13 * u, 20.5f * u); path.lineTo(10 * u, 14 * u);
                 path.lineTo(16 * u, 14 * u); path.close();
-                p.setShadowLayer(6, 0, 2, 0xCC000000);
                 cv.drawPath(path, p);
             }
         };
         remoteCursor.setVisibility(View.GONE);
         root.addView(remoteCursor, new FrameLayout.LayoutParams(dp(24), dp(26)));
 
-        burst = new ColourBurstView(this);
-        burst.setOnClickListener(v -> burst.skip());
-        root.addView(burst, new FrameLayout.LayoutParams(-1, -1));
+        // SPLASH (MAYUR 2026-12-23): his yellow NFS car photo first,
+        // then the launcher. Any key/tap skips it.
+        ImageView splash = new ImageView(this);
+        splash.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        splash.setBackgroundColor(0xFF05070D);
+        try (java.io.InputStream in = getAssets().open("splash.jpg")) {
+            android.graphics.BitmapFactory.Options o =
+                    new android.graphics.BitmapFactory.Options();
+            o.inPreferredConfig = android.graphics.Bitmap.Config.RGB_565;
+            splash.setImageBitmap(android.graphics.BitmapFactory.decodeStream(in, null, o));
+        } catch (Exception ignore) {}
+        splash.setOnClickListener(v -> hideSplash());
+        splashView = splash;
+        root.addView(splash, new FrameLayout.LayoutParams(-1, -1));
 
         setContentView(root);
         tts = new TextToSpeech(this, status -> {
@@ -663,24 +763,60 @@ public class AvanHomeActivity extends Activity {
                         || r == TextToSpeech.LANG_NOT_SUPPORTED)
                     tts.setLanguage(Locale.ENGLISH);
                 ttsReady = true;
+                // Voice greeting only (2026-12-23): Jarvis itself
+                // stays OFF until hold-OK / control website.
+                if (!greetedThisProcess && !guest) {
+                    greetedThisProcess = true;
+                    handler.postDelayed(() ->
+                            speak("Hey, User. Welcome to Launcher!"), 400);
+                }
             }
         });
         buildNav();
         show("Home");
-        fetchWeather();
+        loadWeatherCache();
+        handler.post(weatherRefresh); // real weather now + every 30 min
         startControlServer();
         scheduleAssistantChecks();
-        if (skipBurstOnce) { skipBurstOnce = false; burst.skip(); }
-        handler.postDelayed(() -> { if (burst != null) burst.skip(); }, 2000);
-        // Launcher just opened: Jarvis auto-wakes and asks by itself
-        // (once per process, not on theme recreate; website can turn
-        // this off). No reply / "don't want" -> sleeps, say "Jarvis".
-        if (!guest && assistant.autoAssistant() && !greetedThisProcess) {
-            greetedThisProcess = true;
-            handler.postDelayed(() -> wakeAssistant(true), 2600);
-        }
+        if (skipBurstOnce) { skipBurstOnce = false; hideSplash(); }
+        handler.postDelayed(this::hideSplash, 2200);
+        // Jarvis OFF on open (MAYUR 2026-12-23): no auto-ask, no
+        // wake-word listening. Hold OK or use the control website.
+        status("Jarvis off — hold OK to talk.");
     }
 
+    private void hideSplash() {
+        if (splashView == null || splashView.getVisibility() != View.VISIBLE) return;
+        splashView.animate().alpha(0f).setDuration(350)
+                .withEndAction(() -> splashView.setVisibility(View.GONE)).start();
+    }
+    private boolean isPopup(String s) {
+        return s.equals("Display") || s.equals("Input") || s.equals("Wallpaper")
+                || s.equals("Settings") || s.equals("Themes") || s.equals("AddApp");
+    }
+    /** Explicit D-pad wiring: every row knows up/down/left/right. */
+    private void wireFocus() {
+        java.util.List<java.util.List<View>> rows = new ArrayList<>();
+        rows.add(new ArrayList<>(utilityButtons));
+        if (orb != null) rows.add(java.util.Collections.singletonList((View) orb));
+        if (!chipButtons.isEmpty()) rows.add(new ArrayList<>(chipButtons));
+        if (!appTiles.isEmpty()) rows.add(new ArrayList<>(appTiles));
+        rows.add(new ArrayList<View>(navButtons));
+        for (java.util.List<View> row : rows)
+            for (View v : row) if (v.getId() == View.NO_ID) v.setId(View.generateViewId());
+        for (int r = 0; r < rows.size(); r++) {
+            java.util.List<View> row = rows.get(r);
+            for (int i = 0; i < row.size(); i++) {
+                View v = row.get(i);
+                v.setNextFocusLeftId(row.get(Math.max(0, i - 1)).getId());
+                v.setNextFocusRightId(row.get(Math.min(row.size() - 1, i + 1)).getId());
+                if (r > 0) { java.util.List<View> up = rows.get(r - 1);
+                    v.setNextFocusUpId(up.get(Math.min(i, up.size() - 1)).getId()); }
+                if (r < rows.size() - 1) { java.util.List<View> dn = rows.get(r + 1);
+                    v.setNextFocusDownId(dn.get(Math.min(i, dn.size() - 1)).getId()); }
+            }
+        }
+    }
     @Override protected void onDestroy() {
         handler.removeCallbacks(assistantTick);
         handler.removeCallbacks(okLongPress);
@@ -693,8 +829,12 @@ public class AvanHomeActivity extends Activity {
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
-        if (burst != null && burst.getVisibility() == View.VISIBLE
-                && e.getAction() == KeyEvent.ACTION_DOWN) burst.skip();
+        if (splashView != null && splashView.getVisibility() == View.VISIBLE
+                && e.getAction() == KeyEvent.ACTION_DOWN) { hideSplash(); return true; }
+        if (e.getAction() == KeyEvent.ACTION_DOWN
+                && e.getKeyCode() == KeyEvent.KEYCODE_BACK && !onHome()) {
+            show("Home"); return true; // popup/inner screen -> home
+        }
         int code = e.getKeyCode();
         // Voice-assistant / mic key on the remote = wake Jarvis.
         if (e.getAction() == KeyEvent.ACTION_DOWN
@@ -733,6 +873,7 @@ public class AvanHomeActivity extends Activity {
         java.util.List<java.util.List<View>> rows = new ArrayList<>();
         rows.add(utilityButtons);
         rows.add(java.util.Collections.singletonList((View) orb));
+        if (!chipButtons.isEmpty()) rows.add(chipButtons);
         rows.add(appTiles);
         rows.add(nav);
         int cur = -1, idx = 0;
@@ -764,10 +905,7 @@ public class AvanHomeActivity extends Activity {
         return Color.rgb(r, g, b);
     }
     private int onAccentText() {
-        int a = theme.accent;
-        double lum = (0.299 * Color.red(a) + 0.587 * Color.green(a)
-                + 0.114 * Color.blue(a)) / 255.0;
-        return lum > 0.55 ? 0xFF111418 : Color.WHITE;
+        return theme.gradeInk; // readable text on this theme grading
     }
     /** Selected bottom tab (Home / Jarvis / any screen) is filled
      *  with the SELECTED THEME accent->accent2 gradient, so changing
@@ -783,43 +921,35 @@ public class AvanHomeActivity extends Activity {
             GradientDrawable sel = new GradientDrawable(
                     GradientDrawable.Orientation.LEFT_RIGHT,
                     themeGrading(255));
-            sel.setCornerRadius(dp(24)); // true oval pill: half of 48dp option height
-            sel.setStroke(dp(1), 0x66FFFFFF);
+            sel.setCornerRadius(dp(999)); // true oval pill
+            sel.setStroke(Math.max(1, dp(1)), 0xCCFFFFFF); // thin light border
             GradientDrawable selF = new GradientDrawable(
                     GradientDrawable.Orientation.LEFT_RIGHT,
                     themeGrading(255));
-            selF.setCornerRadius(dp(24));
+            selF.setCornerRadius(dp(999)); // true oval pill
             selF.setStroke(dp(3), Color.WHITE);
             GradientDrawable un = new GradientDrawable();
-            un.setColor(0x00000000); un.setCornerRadius(dp(24));
-            un.setStroke(0, 0x00000000); // transparent inside combined dock
+            un.setColor(0x00000000); un.setCornerRadius(dp(999)); // true oval pill
+            un.setStroke(0, 0x00000000); // transparent — sits directly on wallpaper
             GradientDrawable unF = new GradientDrawable();
-            unF.setColor(withAlpha(theme.accent, 46)); unF.setCornerRadius(dp(24));
+            unF.setColor(withAlpha(theme.accent, 46)); unF.setCornerRadius(dp(999)); // true oval pill
             unF.setStroke(dp(2), theme.accent);
             StateListDrawable sd = new StateListDrawable();
             sd.addState(new int[]{android.R.attr.state_focused}, selected ? selF : unF);
             sd.addState(new int[]{}, selected ? sel : un);
             b.setBackground(sd);
-            b.setTextColor(selected ? onAccentText()
-                    : (theme.light ? 0xFF14202A : 0xE6FFFFFF));
+            int navInk = selected ? onAccentText()
+                    : (theme.light ? 0xFF14202A : 0xE6FFFFFF);
+            b.setTextColor(navInk);
+            // Vector dock icon, recoloured with its label. This is
+            // drawn, not a font glyph, so it cannot disappear on TVs
+            // whose font lacks the old unicode symbols.
+            DockIconDrawable dockIcon = new DockIconDrawable(
+                    navNames.get(i), dp(15), navInk); // reference-size dock icon, neat beside big label
+            b.setCompoundDrawables(dockIcon, null, null, null);
+            b.setCompoundDrawablePadding(dp(6));
             b.setTypeface(Typeface.create("sans-serif",
                     selected ? Typeface.BOLD : Typeface.NORMAL));
-        }
-    }
-
-    private String navIcon(String s) {
-        switch (s) {
-            case "Home": return "\u2302";
-            case "Jarvis": return "\u2726";
-            case "Lights": return "\u2600";
-            case "Media Wall": return "\u25A6";
-            case "Music": return "\u266B";
-            case "Cricket": return "\u25CF";
-            case "News": return "\u25A4";
-            case "More": return "\u2026";
-            case "Settings": return "\u2699";
-            case "Guest": return "\u25CB";
-            default: return "\u25CB";
         }
     }
 
@@ -853,16 +983,16 @@ public class AvanHomeActivity extends Activity {
                         "Cricket", "News", "More", "Settings"};
         navRow.setWeightSum(screens.length);
         for (String s : screens) {
-            Button b = button(navIcon(s) + " " + s, v -> show(s));
-            b.setTextSize(14);
+            Button b = button(s.equals("Media Wall") ? "Media" : s, v -> show(s)); // reference label "Media"
+            ts(b, 20); // reference dock text size: big readable labels
             b.setGravity(Gravity.CENTER); // icon+name centred in its equal cell
             b.setSingleLine(true); b.setIncludeFontPadding(false);
             b.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            b.setMinHeight(dp(48)); b.setMinimumHeight(dp(48));
+            b.setMinHeight(dp(46)); b.setMinimumHeight(dp(46));
             b.setMinWidth(0); b.setMinimumWidth(0);
             b.setPadding(dp(4), 0, dp(4), 0); // equal cells give the spacing, not padding
             // Gentle focus lift only — the default 1.04 scale made
-            // end options overlap/clip the oval dock edge.
+            // end options overlap/clip at the row edge.
             b.setOnFocusChangeListener((v, f) -> {
                 if (f) v.bringToFront();
                 v.animate().scaleX(f ? 1.02f : 1f).scaleY(f ? 1.02f : 1f)
@@ -871,9 +1001,9 @@ public class AvanHomeActivity extends Activity {
             // EQUAL cell for every option (0 width + weight 1):
             // Home/Jarvis/Lights/Media Wall/Music/Cricket/News/
             // More/Settings all same width, same height, same
-            // centre line inside the oval dock.
+            // centre line in the dock row.
             LinearLayout.LayoutParams nlp =
-                    new LinearLayout.LayoutParams(0, dp(48), 1f);
+                    new LinearLayout.LayoutParams(0, dp(46), 1f);
             nlp.setMargins(dp(2), 0, dp(2), 0);
             b.setLayoutParams(nlp);
             navButtons.add(b); navNames.add(s);
@@ -884,7 +1014,7 @@ public class AvanHomeActivity extends Activity {
         buildAppsDock();
     }
 
-    /** Bottom brand-apps dock: YouTube, Netflix, Prime, Hotstar,
+    /** Bottom apps row: only user-added apps + Add tile (2026-12-23).
      *  Disney+, Spotify, JioCinema, Zee5, SonyLIV, Play Store,
      *  Settings. Real installed app icon when present, otherwise a
      *  brand-colour tile. D-pad focus: scale + accent ring. Tap
@@ -893,94 +1023,213 @@ public class AvanHomeActivity extends Activity {
     private void buildAppsDock() {
         if (appsDock == null) return;
         appsDock.removeAllViews(); appTiles.clear();
-        // name, glyph, brand bg, brand fg
-        Object[][] apps = {
-            {"YouTube", "\u25B6", 0xE6FF0000, Color.WHITE},
-            {"Netflix", "N", 0xE6141414, 0xFFE50914},
-            {"Prime Video", "prime", 0xE600A8E1, Color.WHITE},
-            {"Hotstar", "\u2605", 0xE60C1B3A, 0xFF7FD4FF},
-            {"Disney+", "D+", 0xE6112A5C, Color.WHITE},
-            {"Spotify", "\u25CF", 0xE61DB954, 0xFF101010},
-            {"JioCinema", "Jio", 0xE6D9008D, Color.WHITE},
-            {"Zee5", "ZEE5", 0xE68230C2, Color.WHITE},
-            {"SonyLIV", "LIV", 0xE6002E6E, Color.WHITE},
-            {"Play Store", "\u25B6", 0xE6FFFFFF, 0xFF01875F},
-            {"Settings", "\u2699", 0xE63A3F47, Color.WHITE},
-            // Default-launcher option in the app set also (MAYUR
-            // 2026-12-21): same tile, tap = set TV default launcher.
-            {"Default Launcher", "\u2302", 0xE61A1E26, Color.WHITE},
-        };
-        for (Object[] a : apps) {
-            String name = (String) a[0];
-            if (guest && (name.equals("Settings") || name.equals("Play Store")
-                    || name.equals("Default Launcher"))) continue;
-            LinearLayout tile = new LinearLayout(this);
-            tile.setOrientation(LinearLayout.VERTICAL);
-            tile.setGravity(Gravity.CENTER);
-            tile.setFocusable(true); tile.setClickable(true);
-            tile.setContentDescription("Open " + name);
-            GradientDrawable bg = new GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR,
-                    new int[]{(Integer) a[2], withAlpha((Integer) a[2], 190)});
-            bg.setCornerRadius(dp(16));
-            bg.setStroke(dp(1), withAlpha(theme.accent, 110)); // theme edge, no white overlay
-            GradientDrawable bgF = new GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR,
-                    new int[]{(Integer) a[2], withAlpha((Integer) a[2], 220)});
-            bgF.setCornerRadius(dp(16));
-            bgF.setStroke(dp(3), theme.accent); // focus follows selected theme
-            StateListDrawable sd = new StateListDrawable();
-            sd.addState(new int[]{android.R.attr.state_focused}, bgF);
-            sd.addState(new int[]{}, bg);
-            tile.setBackground(sd);
-            tile.setPadding(dp(6), dp(6), dp(6), dp(6));
-            tile.setElevation(dp(6)); // each app tile stands alone with its own shadow
-            String pkg = findPackage(name);
-            if (pkg != null) {
-                try {
-                    ImageView img = new ImageView(this);
-                    img.setImageDrawable(getPackageManager().getApplicationIcon(pkg));
-                    tile.addView(img, new LinearLayout.LayoutParams(dp(32), dp(32)));
-                } catch (Exception e) {
-                    TextView g = text((String) a[1], 20, (Integer) a[3]);
-                    g.setGravity(Gravity.CENTER); tile.addView(g);
-                }
-            } else {
-                TextView g = text((String) a[1], 20, (Integer) a[3]);
-                g.setGravity(Gravity.CENTER);
-                g.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-                g.setIncludeFontPadding(false);
-                tile.addView(g, new LinearLayout.LayoutParams(-1, dp(32)));
-            }
-            TextView label = text(name, 12, Color.WHITE);
-            label.setGravity(Gravity.CENTER);
-            label.setSingleLine(true);
-            label.setShadowLayer(6, 0, 1, 0x99000000);
-            label.setPadding(0, dp(4), 0, 0);
-            label.setIncludeFontPadding(false);
-            tile.addView(label, new LinearLayout.LayoutParams(-1, dp(18)));
-            tile.setOnFocusChangeListener((v, f) ->
-                    v.animate().scaleX(f ? 1.08f : 1f).scaleY(f ? 1.08f : 1f)
-                            .setDuration(150).start());
-            tile.setOnClickListener(v -> {
-                if (name.equals("Default Launcher")) requestDefaultLauncher();
-                else openApp(name);
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(118), dp(76)); // every tile identical
-            lp.setMargins(dp(6), dp(3), dp(6), dp(3)); // equal gaps: separate, neatly aligned
-            tile.setLayoutParams(lp);
-            appTiles.add(tile);
-            appsDock.addView(tile);
+        // NO pre-set app tiles (MAYUR 2026-12-23): the row starts
+        // with ONLY the "+" Add tile. Apps appear only after the
+        // user adds them from the TV's installed apps, with real
+        // original icons, launching the real app. Persisted.
+        for (String pkg : pinnedPackages()) {
+            try {
+                String label = getPackageManager()
+                        .getApplicationLabel(getPackageManager()
+                                .getApplicationInfo(pkg, 0)).toString();
+                appsDock.addView(appTile(label, pkg, true));
+            } catch (Exception ignore) {}
         }
+        if (!guest) appsDock.addView(plusTile());
+        wireFocus();
+    }
+    /** Added apps in the order the user added them (persisted). */
+    private java.util.List<String> pinnedPackages() {
+        android.content.SharedPreferences sp = getSharedPreferences("dock", 0);
+        java.util.List<String> out = new ArrayList<>();
+        String order = sp.getString("pinned_order", "");
+        if (order != null && !order.isEmpty())
+            for (String pkg : order.split(",")) if (!pkg.isEmpty()) out.add(pkg);
+        if (out.isEmpty()) // migrate older unordered set
+            out.addAll(sp.getStringSet("pinned", new HashSet<>()));
+        return out;
+    }
+    private void savePinned(java.util.List<String> pkgs) {
+        StringBuilder sb = new StringBuilder();
+        for (String pkg : pkgs) { if (sb.length() > 0) sb.append(','); sb.append(pkg); }
+        getSharedPreferences("dock", 0).edit()
+                .putString("pinned_order", sb.toString())
+                .putStringSet("pinned", new HashSet<>(pkgs)).apply();
+    }
+    private void launchPackage(String pkg) {
+        try {
+            Intent i = getPackageManager().getLeanbackLaunchIntentForPackage(pkg);
+            if (i == null) i = getPackageManager().getLaunchIntentForPackage(pkg);
+            if (i != null) { i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(i); return; }
+        } catch (Exception ignore) {}
+        status("That app cannot be opened from here.");
+    }
+    /** White-light selection overlay (MAYUR 2026-12-23), real-TV
+     *  style: bright white translucent wash over the tile + thick
+     *  white ring + outer white glow layer. Used for app tiles and
+     *  the "+" tile; top 5 icons draw the same in TopIconView. */
+    private Drawable whiteLightBg(int cornerRad) {
+        // Real-TV selected overlay (MAYUR 2026-12-23): subtle white
+        // ring + soft glow AROUND the tile only — no full white wash
+        // over it, app icon colours stay fully visible.
+        GradientDrawable glow = new GradientDrawable();
+        glow.setColor(0x2EFFFFFF); // soft outer glow, low alpha
+        glow.setCornerRadius(dp(cornerRad + 6));
+        GradientDrawable body = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{0x731A1E26, 0x6611141A}); // same dark tile body
+        body.setCornerRadius(dp(cornerRad));
+        body.setStroke(dp(2), Color.WHITE); // clean white ring
+        android.graphics.drawable.LayerDrawable layers =
+                new android.graphics.drawable.LayerDrawable(
+                        new Drawable[]{glow, body});
+        layers.setLayerInset(1, dp(5), dp(5), dp(5), dp(5));
+        return layers;
+    }
+    private View.OnFocusChangeListener whiteLightFocus() {
+        return (v, f) -> {
+            if (f) v.bringToFront();
+            v.setElevation(f ? dp(12) : 0f);
+            v.animate().scaleX(f ? 1.05f : 1f).scaleY(f ? 1.05f : 1f)
+                    .setDuration(140).start();
+        };
+    }
+    /** One dock tile for a real installed app (real icon + label). */
+    private LinearLayout appTile(String name, String pkg, boolean pinnedApp) {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setGravity(Gravity.CENTER);
+        tile.setFocusable(true); tile.setClickable(true);
+        tile.setContentDescription("Open " + name);
+        GradientDrawable bg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{0x731A1E26, 0x6611141A});
+        bg.setCornerRadius(dp(16));
+        bg.setStroke(Math.max(1, dp(1)), withAlpha(theme.accent, 110));
+        StateListDrawable sd = new StateListDrawable();
+        sd.addState(new int[]{android.R.attr.state_focused}, whiteLightBg(16));
+        sd.addState(new int[]{}, bg);
+        tile.setBackground(sd);
+        tile.setClipChildren(false); tile.setClipToPadding(false);
+        tile.setPadding(dp(6), dp(6), dp(6), dp(6));
+        try {
+            ImageView img = new ImageView(this);
+            img.setImageDrawable(getPackageManager().getApplicationIcon(pkg));
+            tile.addView(img, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        } catch (Exception e) {
+            TextView g = text(name.substring(0, 1), 20, Color.WHITE);
+            g.setGravity(Gravity.CENTER);
+            tile.addView(g, new LinearLayout.LayoutParams(-1, dp(42)));
+        }
+        TextView label = text(name, 12, Color.WHITE);
+        label.setGravity(Gravity.CENTER); label.setSingleLine(true);
+        label.setEllipsize(TextUtils.TruncateAt.END);
+        label.setIncludeFontPadding(false);
+        label.setPadding(0, dp(4), 0, 0);
+        tile.addView(label, new LinearLayout.LayoutParams(-1, dp(18)));
+        tile.setOnFocusChangeListener(whiteLightFocus());
+        tile.setOnClickListener(v -> launchPackage(pkg)); // real app, original icon
+        if (pinnedApp) tile.setOnLongClickListener(v -> {
+            java.util.List<String> p = pinnedPackages();
+            p.remove(pkg);
+            savePinned(p);
+            buildAppsDock(); show("Home");
+            status(name + " removed from dock.");
+            return true;
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(118), dp(76));
+        lp.setMargins(dp(9), dp(6), dp(9), dp(6)); // clear gap: separate tiles, no full tab
+        tile.setLayoutParams(lp);
+        appTiles.add(tile);
+        return tile;
+    }
+    /** "+" tile: add apps from the TV's installed apps (MAYUR 2026-12-23). */
+    private LinearLayout plusTile() {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setGravity(Gravity.CENTER);
+        tile.setFocusable(true); tile.setClickable(true);
+        tile.setContentDescription("Add app to dock");
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0x661A1E26); bg.setCornerRadius(dp(16));
+        bg.setStroke(Math.max(1, dp(1)), 0x66FFFFFF);
+        StateListDrawable sd = new StateListDrawable();
+        sd.addState(new int[]{android.R.attr.state_focused}, whiteLightBg(16));
+        sd.addState(new int[]{}, bg);
+        tile.setBackground(sd);
+        TextView plus = text("+", 34, Color.WHITE);
+        plus.setGravity(Gravity.CENTER); plus.setIncludeFontPadding(false);
+        tile.addView(plus, new LinearLayout.LayoutParams(-1, dp(42)));
+        TextView label = text("Add app", 12, Color.WHITE);
+        label.setGravity(Gravity.CENTER); label.setIncludeFontPadding(false);
+        tile.addView(label, new LinearLayout.LayoutParams(-1, dp(18)));
+        tile.setOnFocusChangeListener(whiteLightFocus());
+        tile.setOnClickListener(v -> show("AddApp"));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(118), dp(76));
+        lp.setMargins(dp(9), dp(6), dp(9), dp(6)); // clear gap: separate tiles, no full tab
+        tile.setLayoutParams(lp);
+        appTiles.add(tile);
+        return tile;
+    }
+    /** App picker popup: every installed TV app, real icon, tap = pin/unpin. */
+    private void showAppPicker() {
+        LinearLayout c = card("Add app to dock — tap to add, tap again to remove");
+        PackageManager pm = getPackageManager();
+        java.util.Set<String> pinned = new HashSet<>(getSharedPreferences("dock", 0)
+                .getStringSet("pinned", new HashSet<>()));
+        List<String[]> apps = new ArrayList<>();
+        for (java.util.Map.Entry<String,String> e : installedApps().entrySet()) {
+            try {
+                String label = pm.getApplicationLabel(
+                        pm.getApplicationInfo(e.getValue(), 0)).toString();
+                apps.add(new String[]{label, e.getValue()});
+            } catch (Exception ignore) {}
+        }
+        Collections.sort(apps, (a, b) -> a[0].compareToIgnoreCase(b[0]));
+        LinearLayout row = null;
+        for (int i = 0; i < apps.size(); i++) {
+            if (i % 3 == 0) row = rowOf(c);
+            String label = apps.get(i)[0], pkg = apps.get(i)[1];
+            boolean isPinned = pinned.contains(pkg);
+            LinearLayout pill = new LinearLayout(this);
+            pill.setGravity(Gravity.CENTER_VERTICAL);
+            pill.setPadding(dp(12), dp(8), dp(16), dp(8));
+            pill.setBackground(focusBg(glass(22), 22));
+            pill.setFocusable(true); pill.setClickable(true);
+            ImageView img = new ImageView(this);
+            try { img.setImageDrawable(pm.getApplicationIcon(pkg)); }
+            catch (Exception ignore) {}
+            pill.addView(img, new LinearLayout.LayoutParams(dp(40), dp(40)));
+            TextView n = text("  " + (isPinned ? "\u2713 " : "") + label, 15, Color.WHITE);
+            n.setSingleLine(true); n.setEllipsize(TextUtils.TruncateAt.END);
+            pill.addView(n);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+            lp.setMargins(dp(5), dp(5), dp(5), dp(5));
+            pill.setLayoutParams(lp);
+            pill.setOnClickListener(v -> {
+                java.util.List<String> p = pinnedPackages();
+                if (p.contains(pkg)) { p.remove(pkg); status(label + " removed from dock."); }
+                else { p.add(pkg); status(label + " added to dock."); }
+                savePinned(p);
+                buildAppsDock();
+                show("AddApp"); // refresh checkmarks, stay in picker
+            });
+            row.addView(pill);
+        }
+        if (apps.isEmpty()) line(c, "No installed apps found on this TV.");
+        LinearLayout r = rowOf(c);
+        r.addView(button("Done", v -> show("Home")));
     }
 
     private void updateGreeting() {
         greeting.setText("HOME"); // just HOME, not the name (MAYUR 2026-12-21)
         java.text.SimpleDateFormat df =
-                new java.text.SimpleDateFormat("EEEE, d MMMM", Locale.ENGLISH); // full day + date
+                new java.text.SimpleDateFormat("EEE d MMM", Locale.ENGLISH); // day + date like reference, fits same size as time
         dateLine.setText(df.format(new java.util.Date()));
-        weatherLine.setText(condText + " " + tempText + " · " + store.place()
-                + (store.sampleData() ? " · SAMPLE" : ""));
+        // Weather is REAL (Open-Meteo) — never tagged SAMPLE.
+        // Only an offline, never-loaded fallback is labelled.
+        weatherLine.setText(condText + " " + tempText + " \u00B7 " + store.place()
+                + (weatherReal ? "" : " \u00B7 offline"));
         whoLine.setText(guest ? "○ Guest" : "● Home");
     }
 
@@ -993,15 +1242,25 @@ public class AvanHomeActivity extends Activity {
         screen = s;
         refreshNavSelection(); // Home/Jarvis tab colour = selected theme
         if (themeFx != null) themeFx.setVisibility(s.equals("Home") ? View.VISIBLE : View.GONE); // theme overlay Home only
-        if (overlayDim != null) overlayDim.setVisibility(
-                s.equals("Input") || s.equals("Wallpaper") || s.equals("Themes")
-                        ? View.VISIBLE : View.GONE);
+        boolean popup = isPopup(s);
+        if (overlayDim != null) overlayDim.setVisibility(popup ? View.VISIBLE : View.GONE);
         panel.removeAllViews();
         boolean home = s.equals("Home");
-        homeLayout.setVisibility(home ? View.VISIBLE : View.GONE);
+        // POPUP (MAYUR 2026-12-23): top-4 icons open instantly as an
+        // overlay card over Home with an X to close — no full screen
+        // rebuild, no lag. Inner dock tabs keep full screens.
+        homeLayout.setVisibility(home || popup ? View.VISIBLE : View.GONE);
         if (appsDockRow != null)
             appsDockRow.setVisibility(home ? View.VISIBLE : View.GONE);
         scrollPanel.setVisibility(home ? View.GONE : View.VISIBLE);
+        LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(-1, 0, 1f);
+        if (popup) {
+            spLp.setMargins(dp(210), dp(8), dp(210), dp(8));
+            scrollPanel.setBackground(glass(18));
+        } else {
+            scrollPanel.setBackground(null);
+        }
+        scrollPanel.setLayoutParams(spLp);
         updateGreeting();
         switch (s) {
             case "Apps": case "Media Wall": showApps(); break;
@@ -1032,8 +1291,63 @@ public class AvanHomeActivity extends Activity {
                     "Display, picture and HDMI-CEC settings live in TV Settings. "
                     + "Use the Input icon for Sources, Wallpaper icon to change wallpaper."); break;
             case "Guest": showGuest(); break;
+            case "AddApp": showAppPicker(); break;
             default: showHome();
         }
+        if (popup) {
+            // X close button pinned at the top of the popup card.
+            LinearLayout xRow = new LinearLayout(this);
+            xRow.setGravity(Gravity.END);
+            Button x = button("\u2715", v -> show("Home"));
+            x.setContentDescription("Close");
+            ts(x, 18);
+            xRow.addView(x, new LinearLayout.LayoutParams(dp(56), dp(48)));
+            panel.addView(xRow, 0);
+        }
+        // LIGHTWEIGHT TRANSITIONS (MAYUR 2026-12-23): short
+        // fade+rise/scale only, hardware-accelerated transforms,
+        // no blur — smooth on low-end and every brand TV.
+        if (popup) {
+            scrollPanel.setAlpha(0f);
+            scrollPanel.setScaleX(0.97f); scrollPanel.setScaleY(0.97f);
+            scrollPanel.setTranslationY(dp(14));
+            scrollPanel.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                    .translationY(0).setDuration(200).start();
+        } else if (!home) {
+            scrollPanel.setAlpha(0f); scrollPanel.setTranslationY(dp(18));
+            scrollPanel.animate().alpha(1f).translationY(0)
+                    .setDuration(220).start();
+        } else {
+            homeLayout.setAlpha(0f); homeLayout.setTranslationY(dp(10));
+            homeLayout.animate().alpha(1f).translationY(0)
+                    .setDuration(200).start();
+            if (appsDockRow != null) {
+                appsDockRow.setAlpha(0f);
+                appsDockRow.animate().alpha(1f).setDuration(240).start();
+            }
+        }
+        if (home) { wireFocus(); }
+        else {
+            // Land focus inside the opened screen/popup, never lost.
+            scrollPanel.post(() -> {
+                View first = firstFocusable(panel);
+                if (first != null) first.requestFocus();
+            });
+        }
+    }
+    private View firstFocusable(View v) {
+        if (v.isFocusable() && v.getVisibility() == View.VISIBLE
+                && !(v instanceof Button
+                     && "\u2715".equals(((Button) v).getText().toString())))
+            return v;
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View f = firstFocusable(g.getChildAt(i));
+                if (f != null) return f;
+            }
+        }
+        return null;
     }
 
     private void showHome() {
@@ -1042,80 +1356,104 @@ public class AvanHomeActivity extends Activity {
         while (homeNowPanel.getChildCount() > 1) homeNowPanel.removeViewAt(1);
         suggestCol.removeAllViews();
         if (guest) {
-            infoRow(todayPanel, "▦", "Apps & casting", "Nothing private");
-            infoRow(todayPanel, "☀", condText + " " + tempText, weatherDetail);
-            infoRow(todayPanel, "★", "Cricket", "Live scores");
-            infoRow(homeNowPanel, "○", "Guest mode", "PIN unlock in Guest");
-            infoRow(homeNowPanel, "⬢", networkTitle(), networkDetail());
+            infoRow(todayPanel, "▦", "Apps & casting", "Nothing private", true);
+            infoRow(todayPanel, "☀", condText + " " + tempText, weatherDetail, true);
+            infoRow(todayPanel, "★", "Cricket", "Live scores", true);
+            infoRow(homeNowPanel, "○", "Guest mode", "PIN unlock in Guest", true);
+            infoRow(homeNowPanel, "⬢", networkTitle(), networkDetail(), true);
         } else {
             // TODAY — real calendar (if permission) + real weather.
             infoRow(todayPanel, "☀", condText + " " + tempText + " · " + store.place(),
-                    weatherDetail);
+                    weatherDetail, true);
             java.util.List<String[]> events = todayEvents();
             if (events == null) {
-                infoRow(todayPanel, "CAL", "Calendar", "Permission needed — tap below");
+                infoRow(todayPanel, "CAL", "Calendar", "Permission needed — tap below", true);
                 Button allow = button("Allow calendar", v -> requestCalendar());
                 allow.setSingleLine(true); allow.setEllipsize(TextUtils.TruncateAt.END);
                 LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, dp(42));
                 alp.setMargins(0, dp(4), 0, dp(2)); allow.setLayoutParams(alp);
                 todayPanel.addView(allow);
             } else if (events.isEmpty()) {
-                infoRow(todayPanel, "CAL", "Calendar", "No events today");
+                infoRow(todayPanel, "CAL", "Calendar", "No events today", true);
             } else {
-                for (String[] e : events) infoRow(todayPanel, "CAL", e[0], e[1]);
+                for (String[] e : events) infoRow(todayPanel, "CAL", e[0], e[1], true);
             }
             infoRow(todayPanel, "◷", new java.text.SimpleDateFormat(
                     "EEE d MMM · h:mm a", Locale.ENGLISH).format(new java.util.Date()),
-                    "Real TV clock");
+                    "Real TV clock", true);
             // HOME NOW — real device/network state Android exposes.
             // Lights/car/energy stay labelled sample/server: a launcher
             // cannot invent house sensors without the home server.
-            infoRow(homeNowPanel, "⬢", networkTitle(), networkDetail());
+            infoRow(homeNowPanel, "⬢", networkTitle(), networkDetail(), true);
             infoRow(homeNowPanel, "▣", Build.MANUFACTURER + " " + Build.MODEL,
-                    "Android " + Build.VERSION.RELEASE + " · up " + uptimeText());
-            infoRow(homeNowPanel, "⚡", storageText(), ramText());
+                    "Android " + Build.VERSION.RELEASE + " · up " + uptimeText(), true);
+            infoRow(homeNowPanel, "⚡", storageText(), ramText(), true);
             infoRow(homeNowPanel, "▦", installedAppsText(),
-                    wallpaperText());
+                    wallpaperText(), true);
             infoRow(homeNowPanel, "⌂", isDefaultLauncher()
                             ? "Default launcher: ON" : "Default launcher: not set",
                     isDefaultLauncher() ? "TV Home/power-on opens this"
-                            : "Tap below — TV asks once");
+                            : "Tap below — TV asks once", true);
             // Another option in Home Now (MAYUR 2026-12-21):
             Button def = button(isDefaultLauncher()
-                    ? "⌂ Default launcher settings" : "⌂ Set as default launcher",
+                    ? "Default launcher settings" : "Set as default launcher",
                     v -> requestDefaultLauncher());
-            // Match bottom Home/Jarvis selected grading exactly.
+            // Match bottom Home/Jarvis selected grading + true oval
+            // pill shape exactly (MAYUR 2026-12-23): radius is half
+            // the 48dp button height, so both ends are full semicircles
+            // like the selected dock option — not a rectangle.
             GradientDrawable defBg = new GradientDrawable(
                     GradientDrawable.Orientation.LEFT_RIGHT, themeGrading(255));
-            defBg.setCornerRadius(dp(22)); defBg.setStroke(dp(1), 0x66FFFFFF);
+            defBg.setCornerRadius(dp(24)); defBg.setStroke(Math.max(1, dp(1)), 0xCCFFFFFF); // thin light border
             GradientDrawable defBgF = new GradientDrawable(
                     GradientDrawable.Orientation.LEFT_RIGHT, themeGrading(255));
-            defBgF.setCornerRadius(dp(22)); defBgF.setStroke(dp(3), Color.WHITE);
+            defBgF.setCornerRadius(dp(24)); defBgF.setStroke(dp(3), Color.WHITE);
             StateListDrawable defSd = new StateListDrawable();
             defSd.addState(new int[]{android.R.attr.state_focused}, defBgF);
             defSd.addState(new int[]{}, defBg);
             def.setBackground(defSd); def.setTextColor(onAccentText());
-            def.setTextSize(14); def.setSingleLine(true);
+            def.setCompoundDrawables(new DockIconDrawable("Home", dp(20),
+                    onAccentText()), null, null, null);
+            def.setCompoundDrawablePadding(dp(7));
+            ts(def, 16); def.setTypeface(Typeface.create("sans-serif", Typeface.BOLD)); // reference size/weight
+            def.setSingleLine(true);
             def.setEllipsize(TextUtils.TruncateAt.END);
             def.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, dp(44));
+            def.setMinHeight(0); def.setMinimumHeight(0);
+            def.setPadding(dp(24), 0, dp(24), 0); // clear of the oval ends
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, dp(48));
             dlp.setMargins(0, dp(5), 0, dp(3)); def.setLayoutParams(dlp);
             homeNowPanel.addView(def);
             infoRow(homeNowPanel, "⌂ ", store.serverUrl().isEmpty()
                             ? "Lights / car / energy" : "House server connected",
                     store.serverUrl().isEmpty()
                             ? "Sample until home server set"
-                            : "Real values come from your home server");
+                            : "Real values come from your home server", true);
         }
         updateSideNote();
         String[][] chips = guest
-                ? new String[][]{{"✦  Cricket score", "Cricket"}, {"✦  Open apps", "Media Wall"}}
-                : new String[][]{{"✦  Dim the lights for the second innings", "Lights"},
-                        {"✦  IND v NZ is on: India need 44 from 51 balls", "Cricket"},
-                        {"✦  Plug the car in tonight: battery at 9%", "Car"}};
+                ? new String[][]{{"Cricket score", "Cricket"}, {"Open apps", "Media Wall"}}
+                : new String[][]{{"Lights warm", "Lights"},
+                        {"Cricket score", "Cricket"},
+                        {"Next wallpaper", "Wallpaper"}};
+        chipButtons.clear();
         for (String[] chip : chips) {
             Button b = button(chip[0], v -> show(chip[1]));
-            b.setTextSize(15);
+            b.setCompoundDrawables(new DockIconDrawable("Jarvis", dp(18),
+                    JARVIS_BLUE), null, null, null);
+            b.setCompoundDrawablePadding(dp(6));
+            ts(b, 14);
+            b.setSingleLine(true); b.setEllipsize(TextUtils.TruncateAt.END);
+            b.setGravity(Gravity.CENTER);
+            b.setMinWidth(0); b.setMinimumWidth(0);
+            b.setPadding(dp(10), 0, dp(10), 0);
+            // Equal-width cell + 6dp gap each side = 12dp between
+            // chips, never overlapping at any TV size.
+            LinearLayout.LayoutParams clp =
+                    new LinearLayout.LayoutParams(0, dp(44), 1f);
+            clp.setMargins(dp(6), dp(4), dp(6), dp(4));
+            b.setLayoutParams(clp);
+            chipButtons.add(b);
             suggestCol.addView(b);
         }
     }
@@ -1308,24 +1646,33 @@ public class AvanHomeActivity extends Activity {
         sideNotePanel.setVisibility(View.VISIBLE);
         TextView head = (TextView) sideNotePanel.getChildAt(0);
         head.setText("\u25CF LIVE \u00B7 " + assistant.sideNoteTitle().toUpperCase(Locale.ENGLISH));
-        head.setTextSize(13); head.setTextColor(theme.accent); // theme title
+        ts(head, 12); head.setTextColor(theme.grade2); // reference coral-red title
         head.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         head.setLetterSpacing(0.22f);
         head.setSingleLine(true);
         head.setEllipsize(TextUtils.TruncateAt.END);
         // No LIVE title underline (MAYUR 2026-12-21).
-        // Side-note font style (MAYUR 2026-12-21): elegant serif
-        // italic bold, distinct from the UI sans, readable across room.
-        TextView body = text(assistant.sideNoteText(), 23, Color.WHITE);
-        body.setTypeface(Typeface.create("serif", Typeface.BOLD_ITALIC));
-        body.setShadowLayer(10, 0, 1, 0x99000000);
-        body.setMaxLines(4); body.setEllipsize(TextUtils.TruncateAt.END);
-        body.setLineSpacing(0, 1.28f);
-        body.setPadding(0, dp(12), 0, dp(6));
+        // Inside like MAYUR reference (2026-12-23): first line =
+        // big bold headline, remaining lines = regular body text.
+        String note = assistant.sideNoteText();
+        int nl = note.indexOf('\n');
+        String headline = nl >= 0 ? note.substring(0, nl) : note;
+        String rest = nl >= 0 ? note.substring(nl + 1) : "";
+        TextView body = text(headline, 26, Color.WHITE);
+        body.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        body.setMaxLines(2); body.setEllipsize(TextUtils.TruncateAt.END);
+        body.setLineSpacing(0, 1.15f);
+        body.setPadding(0, dp(10), 0, dp(4));
         sideNotePanel.addView(body, new LinearLayout.LayoutParams(-1, -2));
-        TextView live = text("Live \u00B7 edit from phone / PC remote", 12, 0xD9FFFFFF);
-        live.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        live.setPadding(0, dp(8), 0, 0);
+        if (!rest.trim().isEmpty()) {
+            TextView restView = text(rest.trim(), 17, 0xF2FFFFFF);
+            restView.setMaxLines(3); restView.setEllipsize(TextUtils.TruncateAt.END);
+            restView.setLineSpacing(0, 1.3f);
+            restView.setPadding(0, dp(4), 0, dp(4));
+            sideNotePanel.addView(restView, new LinearLayout.LayoutParams(-1, -2));
+        }
+        TextView live = text("Live \u00B7 updates from phone / PC", 13, 0xD9FFFFFF);
+        live.setPadding(0, dp(14), 0, 0);
         live.setSingleLine(true); live.setEllipsize(TextUtils.TruncateAt.END);
         sideNotePanel.addView(live, new LinearLayout.LayoutParams(-1, -2));
     }
@@ -1642,14 +1989,14 @@ public class AvanHomeActivity extends Activity {
             pill.setFocusable(true); pill.setClickable(true);
             ImageView img = new ImageView(this);
             img.setImageDrawable(ri.loadIcon(pm));
-            pill.addView(img, new LinearLayout.LayoutParams(dp(30), dp(30)));
+            pill.addView(img, new LinearLayout.LayoutParams(dp(40), dp(40))); // real icon, clear
             TextView n = text("  " + ri.loadLabel(pm), 16, Color.WHITE);
             pill.addView(n);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
             lp.setMargins(dp(5), dp(5), dp(5), dp(5));
             pill.setLayoutParams(lp);
             pill.setOnFocusChangeListener((v, f) ->
-                    v.animate().scaleX(f ? 1.07f : 1f).scaleY(f ? 1.07f : 1f).setDuration(140).start());
+                    v.animate().scaleX(f ? 1.04f : 1f).scaleY(f ? 1.04f : 1f).setDuration(100).start());
             pill.setOnClickListener(v -> {
                 Intent launch = pm.getLaunchIntentForPackage(ri.activityInfo.packageName);
                 if (launch != null) startActivity(launch);
@@ -1706,12 +2053,21 @@ public class AvanHomeActivity extends Activity {
             status(playing[0] ? "Music playing — lights sync to music (server)" : "Music paused");
         }));
         r.addView(button("Next", v -> status("Next track (sample)")));
+        LinearLayout r2 = rowOf(c);
+        r2.addView(button("Open Spotify", v -> openApp("spotify")));
+        r2.addView(button("Music on YouTube", v ->
+                searchInService("youtube", "music", "Opening music on YouTube.")));
     }
 
     private void showCricket() {
         LinearLayout c = card("Cricket" + (store.sampleData() ? " · sample" : ""));
         line(c, "IND 287/6 (50)  vs  AUS 254 all out — India won by 33 runs (sample)");
         line(c, "Live scorecard + ball-by-ball arrive from a free feed via the home server.");
+        LinearLayout r = rowOf(c);
+        r.addView(button("Live cricket on YouTube", v ->
+                searchInService("youtube", "live cricket score", "Opening live cricket.")));
+        r.addView(button("Cricket highlights", v ->
+                searchInService("youtube", "cricket highlights", "Opening cricket highlights.")));
     }
 
     private void showNews() {
@@ -1719,6 +2075,11 @@ public class AvanHomeActivity extends Activity {
         line(c, "• Sample headline one — replace with your feed.");
         line(c, "• Sample headline two — guests may see this screen.");
         line(c, "Private things (mail, money, health, address) never appear on TV.");
+        LinearLayout r = rowOf(c);
+        r.addView(button("Live news on YouTube", v ->
+                searchInService("youtube", "live news", "Opening live news.")));
+        r.addView(button("Today's top news", v ->
+                searchInService("youtube", "top news today", "Opening today's news.")));
     }
 
     private void showJarvis() {
@@ -1761,11 +2122,11 @@ public class AvanHomeActivity extends Activity {
     private EditText field(LinearLayout c, String label, String value, boolean secret) {
         line(c, label);
         EditText e = new EditText(this);
-        e.setText(value); e.setTextColor(Color.WHITE); e.setTextSize(17);
+        e.setText(value); e.setTextColor(Color.WHITE); ts(e, 17);
         e.setBackground(focusBg(glass(12), 12));
         e.setPadding(dp(16), dp(10), dp(16), dp(10));
         if (secret) e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        c.addView(e, new LinearLayout.LayoutParams(dp(560), -2));
+        c.addView(e, new LinearLayout.LayoutParams(-1, -2)); // auto-fit width
         return e;
     }
 
@@ -1778,7 +2139,7 @@ public class AvanHomeActivity extends Activity {
         recreate();
     }
 
-    /** Theme picker: 20 themes, swatch dot + name, checkmark = current. */
+    /** Theme picker: all themes, swatch dot + name, checkmark = current. */
     private void showThemes() {
         LinearLayout c = card("Themes — current: " + theme.name);
         line(c, "Production themes: neutral dark glass boxes always — no colour wash over the wallpaper. Theme light overlay applies to HOME only — Settings and inner screens stay neutral default, top icons stay neutral white, bottom apps are separate tiles and the Home/Jarvis bottom tab takes the theme colour. Jarvis orb stays default blue with no border. Saved on TV.");
@@ -1788,10 +2149,10 @@ public class AvanHomeActivity extends Activity {
             final Theme t = Theme.ALL[i];
             Button b = button((t.name.equals(theme.name) ? "\u2713 " : "\u25CF ") + t.name,
                     v -> applyTheme(t));
-            b.setTextColor(t.accent);
+            b.setTextColor(t.gradeInk);
             GradientDrawable sw = new GradientDrawable(
                     GradientDrawable.Orientation.LEFT_RIGHT,
-                    new int[]{0xA612161E, withAlpha(t.accent, 90)});
+                    new int[]{t.grade1, t.grade2, t.grade3});
             sw.setCornerRadius(dp(t.radius));
             sw.setStroke(dp(2), t.accent);
             b.setBackground(focusBg(sw, 22));
@@ -1805,7 +2166,7 @@ public class AvanHomeActivity extends Activity {
     /** Tile button: glass tile, focused = light invert (white fill, dark text). */
     private Button tileButton(String label, View.OnClickListener click) {
         Button b = new Button(this);
-        b.setText(label); b.setTextSize(16); b.setTextColor(ink());
+        b.setText(label); ts(b, 16); b.setTextColor(ink());
         b.setAllCaps(false);
         Drawable normal = glass(16);
         GradientDrawable focused = new GradientDrawable();
@@ -1819,7 +2180,7 @@ public class AvanHomeActivity extends Activity {
         b.setFocusable(true);
         b.setOnFocusChangeListener((v, f) -> {
             ((Button) v).setTextColor(f ? 0xFF10202E : ink());
-            v.animate().scaleX(f ? 1.06f : 1f).scaleY(f ? 1.06f : 1f).setDuration(140).start();
+            v.animate().scaleX(f ? 1.04f : 1f).scaleY(f ? 1.04f : 1f).setDuration(100).start();
         });
         b.setOnClickListener(click);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(210), dp(92));
@@ -1830,7 +2191,13 @@ public class AvanHomeActivity extends Activity {
 
     /** Wallpaper overlay: thumbnails, checkmark on current, Add/Delete/Close. */
     private void showWallpaperOverlay() {
-        LinearLayout c = card("Wallpaper — changes every 30 min");
+        LinearLayout c = card("Wallpaper + Theme");
+        // Theme selection lives here (MAYUR 2026-12-23): top-right
+        // Wallpaper icon -> Wallpaper choices + Theme choices.
+        LinearLayout tr = rowOf(c);
+        tr.addView(button("\u25CF Theme: " + theme.name + " — change theme",
+                v -> show("Themes")));
+        line(c, "Wallpaper — changes every 30 min");
         java.util.List<String> files = wallpaper.files();
         if (files.isEmpty()) line(c, "No wallpaper assets in this build yet — upload the 8K parts.");
         int cur = wallpaper.currentIndex();
@@ -1846,19 +2213,17 @@ public class AvanHomeActivity extends Activity {
             tile.addView(thumb, new FrameLayout.LayoutParams(-1, -1));
             TextView mark = text(idx == cur ? "\u2713" : "", 26, 0xFF7CFFB2);
             mark.setGravity(Gravity.TOP | Gravity.END);
-            mark.setShadowLayer(8, 0, 2, 0xCC000000);
             tile.addView(mark, new FrameLayout.LayoutParams(-1, -2));
             String num = path.substring(path.lastIndexOf('-') + 1).replace(".jpg", "");
             TextView lab = text("#" + num, 14, Color.WHITE);
             lab.setGravity(Gravity.BOTTOM | Gravity.START);
-            lab.setShadowLayer(8, 0, 2, 0xCC000000);
             tile.addView(lab, new FrameLayout.LayoutParams(-1, -1));
             tile.setFocusable(true); tile.setClickable(true);
             tile.setContentDescription("Wallpaper " + num);
             tile.setOnFocusChangeListener((v, f) ->
-                    v.animate().scaleX(f ? 1.07f : 1f).scaleY(f ? 1.07f : 1f).setDuration(140).start());
+                    v.animate().scaleX(f ? 1.04f : 1f).scaleY(f ? 1.04f : 1f).setDuration(100).start());
             tile.setOnClickListener(v -> { wallpaper.select(idx); show("Wallpaper"); });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(300), dp(169));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(250), dp(141));
             lp.setMargins(dp(6), dp(6), dp(6), dp(6));
             tile.setLayoutParams(lp);
             row.addView(tile);
@@ -1866,7 +2231,8 @@ public class AvanHomeActivity extends Activity {
                 try (java.io.InputStream in = getAssets().open(path)) {
                     android.graphics.BitmapFactory.Options o =
                             new android.graphics.BitmapFactory.Options();
-                    o.inSampleSize = 8;
+                    o.inSampleSize = 16;
+                    o.inPreferredConfig = android.graphics.Bitmap.Config.RGB_565;
                     android.graphics.Bitmap bmp =
                             android.graphics.BitmapFactory.decodeStream(in, null, o);
                     handler.post(() -> thumb.setImageBitmap(bmp));
@@ -2224,8 +2590,8 @@ public class AvanHomeActivity extends Activity {
         stopListening();
         if (tts != null && !sayBye) tts.stop();
         if (orb != null) orb.setSleeping(true);
-        status("Jarvis sleeping — say \"Jarvis\", hold OK, or wake from the website.");
-        if (sayBye) speak("Okay, going to sleep. Say Jarvis to wake me.");
+        status("Jarvis off — hold OK, or wake from the control website.");
+        if (sayBye) speak("Okay, Jarvis off. Hold OK to talk again.");
         scheduleWakeListen();
     }
 
@@ -2233,6 +2599,9 @@ public class AvanHomeActivity extends Activity {
      *  Honest limit: Android SpeechRecognizer is round-based, not a
      *  true always-on hotword DSP — rounds restart automatically. */
     private void scheduleWakeListen() {
+        // OFF means off (MAYUR 2026-12-23): no wake-word listening
+        // rounds burning CPU/mic. Hold OK or website wakes Jarvis.
+        if (true) return;
         if (assistantAwake || guest) return;
         handler.postDelayed(() -> {
             if (!assistantAwake && !guest
@@ -2499,8 +2868,29 @@ public class AvanHomeActivity extends Activity {
      * Returns null when the app is not installed (or not visible — the
      * manifest <queries> block in docs/README-AVAN.md fixes visibility).
      */
+    /** Installed launchable apps, queried ONCE (was: full query per
+     *  dock tile + per command = seconds of lag on low-end TV). */
+    private java.util.Map<String,String> installedApps() {
+        if (appCache != null) return appCache;
+        appCache = new java.util.LinkedHashMap<>();
+        PackageManager pm = getPackageManager();
+        List<ResolveInfo> all = new ArrayList<>();
+        all.addAll(pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER), 0));
+        all.addAll(pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER), 0));
+        for (ResolveInfo ri : all) {
+            String pkg = ri.activityInfo.packageName;
+            if (pkg.equals(getPackageName())) continue;
+            appCache.putIfAbsent(VoiceCommandParser.normalize(
+                    ri.loadLabel(pm).toString()), pkg);
+        }
+        return appCache;
+    }
     private String findPackage(String target) {
         String want = VoiceCommandParser.normalize(target);
+        String cached = installedApps().get(want);
+        if (cached != null) return cached;
         for (String pkg : knownPackages(want))
             if (packageExists(pkg)) return pkg;
         PackageManager pm = getPackageManager();
@@ -3030,6 +3420,14 @@ public class AvanHomeActivity extends Activity {
         status("Weather loop: " + condition + (mp4.exists() ? " (MP4)" : " (animated placeholder)"));
     }
 
+    private void loadWeatherCache() {
+        android.content.SharedPreferences w = getSharedPreferences("weather", 0);
+        if (!w.contains("temp")) return;
+        tempText = w.getString("temp", tempText);
+        condText = w.getString("cond", condText);
+        weatherDetail = w.getString("detail", weatherDetail);
+        weatherReal = true; // cached real values, refreshed on open
+    }
     private void fetchWeather() {
         new Thread(() -> {
             try {
@@ -3056,12 +3454,26 @@ public class AvanHomeActivity extends Activity {
                                 + "% · wind " + Math.round(cur.getDouble("wind_speed_10m")) + " km/h";
                     } catch (Exception ignore) {}
                     condText = cond.substring(0, 1).toUpperCase(Locale.ENGLISH) + cond.substring(1);
+                    weatherReal = true;
+                    getSharedPreferences("weather", 0).edit()
+                            .putString("temp", tempText).putString("cond", condText)
+                            .putString("detail", weatherDetail)
+                            .putLong("at", System.currentTimeMillis()).apply();
                     setWeatherLoop(cond);
                     updateGreeting();
                     if (onHome()) show("Home"); // Today weather becomes real
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> { condText = "Weather offline"; updateGreeting(); });
+                // Network failed: keep cached real values if we have
+                // them; only a never-loaded state is labelled offline.
+                runOnUiThread(() -> {
+                    if (!weatherReal) {
+                        condText = "Weather offline";
+                        weatherDetail = "No network \u00B7 sample unavailable";
+                    }
+                    updateGreeting();
+                    if (onHome()) show("Home");
+                });
             }
         }).start();
     }

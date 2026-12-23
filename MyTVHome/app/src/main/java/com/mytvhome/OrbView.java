@@ -69,19 +69,32 @@ public class OrbView extends View {
     public OrbView(Context c) {
         super(c);
         try {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inSampleSize = 2; // orb is ~150dp: half-size decode is plenty
             orbBitmap = BitmapFactory.decodeStream(
-                    c.getAssets().open("jarvis_orb.png"));
+                    c.getAssets().open("jarvis_orb.png"), null, o);
         } catch (Exception e) {
             orbBitmap = null; // fall back to drawn atom below
         }
-        ValueAnimator a = ValueAnimator.ofFloat(0f, 360f);
-        a.setDuration(16000);
-        a.setRepeatCount(ValueAnimator.INFINITE);
-        a.setInterpolator(new LinearInterpolator());
-        a.addUpdateListener(v -> { phase = (Float) v.getAnimatedValue(); invalidate(); });
-        a.start();
+        // PERF (2026-12-23): was a 60fps animator forever. Now a
+        // ~20fps tick (10fps while sleeping/off), paused when the
+        // view is not on screen. Same gentle breathing look.
+        post(tick);
     }
 
+    private final Runnable tick = new Runnable() {
+        @Override public void run() {
+            phase = (phase + (sleeping ? 0.4f : listening ? 2.4f : 1.1f)) % 360f;
+            if (getVisibility() == VISIBLE && isShown()) invalidate();
+            postDelayed(this, sleeping ? 100 : 50);
+        }
+    };
+    @Override protected void onDetachedFromWindow() {
+        removeCallbacks(tick); super.onDetachedFromWindow();
+    }
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow(); removeCallbacks(tick); post(tick);
+    }
     // Orbit tilts (degrees) + ellipse squash, matching the reference:
     // one near-horizontal ring, one steep ring, one diagonal ring.
     private static final float[][] ORBITS = {
@@ -100,7 +113,7 @@ public class OrbView extends View {
         float pulse = (listening
                 ? 1f + 0.10f * (float) Math.sin(now / 140.0) + 0.22f * level
                 : breathe);
-        int dim = sleeping ? 70 : 255; // overall alpha while asleep
+        int dim = sleeping ? 215 : 255; // OFF but orb icon clearly visible // OFF, but orb icon stays clearly visible
 
         if (orbBitmap != null) {
             // Exact uploaded photo, animated: breathing scale, slow

@@ -23,8 +23,79 @@ public class WallpaperCarousel {
  public void stop(){running=false;h.removeCallbacksAndMessages(null);}
  public void next(){if(files.isEmpty())return;manualSlot=System.currentTimeMillis()/intervalMs();manualIndex=(currentIndex()+1)%files.size();show(manualIndex,true);}
  private void schedule(){h.removeCallbacksAndMessages(null);if(!running)return;long now=System.currentTimeMillis();long wait=intervalMs()-(now%intervalMs())+500;h.postDelayed(()->{show(currentIndex(),true);schedule();},wait);}
+ private String shownPath;
+ private Bitmap shownBitmap;
+ private int generation;
+ private boolean backIsShown;
+ // FULL-SCREEN NEAT FIT (MAYUR 2026-12-23): wallpaper was showing
+ // half/corrupted. Root causes fixed here:
+ //  1) decode was density-scaled (inScaled default) + width-only
+ //     sampling, so bitmap size/aspect did not match the screen;
+ //  2) old bitmap was recycled in the same frame it was swapped
+ //     out, while the hardware renderer could still be drawing it;
+ //  3) overlapping crossfades could swap/recycle each other's
+ //     bitmaps. Now: exact screen-size centre-crop bitmap,
+ //     generation guard, role swap (no copy), delayed recycle
+ //     only after the bitmap is detached from both views.
  private void show(int idx,boolean fade){if(idx<0||idx>=files.size())return;String path=files.get(idx);
-  new Thread(()->{try(InputStream in=ctx.getAssets().open(path)){BitmapFactory.Options o=new BitmapFactory.Options();o.inSampleSize=prefer8k()?2:1;Bitmap b=BitmapFactory.decodeStream(in,null,o);
-   h.post(()->{if(b==null)return;back.setImageBitmap(b);back.setAlpha(0f);back.animate().alpha(1f).setDuration(fade?1200:0).withEndAction(()->{front.setImageBitmap(b);back.setAlpha(0f);}).start();
-   if(listener!=null)listener.onWallpaper(path,idx,files.size());});}catch(Exception ignored){}}).start();}
+  if(path.equals(shownPath)&&shownBitmap!=null&&!shownBitmap.isRecycled())return;
+  final int gen=++generation;
+  new Thread(()->{try{
+   // Real TV resolution (not logical dp): 1080p TV -> 1920x1080,
+   // 4K TV -> up to 3840x2160 when RAM allows, capped lower on
+   // low-end so decode stays smooth. Never above native screen.
+   android.graphics.Point size=new android.graphics.Point();
+   android.view.WindowManager wm=(android.view.WindowManager)ctx.getSystemService(Context.WINDOW_SERVICE);
+   if(wm!=null)wm.getDefaultDisplay().getRealSize(size);
+   if(size.x<=0){android.util.DisplayMetrics dm=ctx.getResources().getDisplayMetrics();size.set(dm.widthPixels,dm.heightPixels);}
+   android.app.ActivityManager am=(android.app.ActivityManager)ctx.getSystemService(Context.ACTIVITY_SERVICE);
+   int memMb=am!=null?am.getMemoryClass():128;
+   int capW=memMb>=384?3840:(memMb>=192?2560:1920);
+   int targetW=Math.min(size.x,capW);
+   int targetH=Math.max(1,(int)Math.round((double)targetW*size.y/size.x));
+   BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;bounds.inScaled=false;
+   try(InputStream in=ctx.getAssets().open(path)){BitmapFactory.decodeStream(in,null,bounds);}
+   if(bounds.outWidth<=0||bounds.outHeight<=0)return;
+   int sample=1;while(bounds.outWidth/(sample*2)>=targetW&&bounds.outHeight/(sample*2)>=targetH)sample*=2;
+   BitmapFactory.Options o=new BitmapFactory.Options();o.inSampleSize=sample;o.inScaled=false;
+   o.inPreferredConfig=memMb>=192?Bitmap.Config.ARGB_8888:Bitmap.Config.RGB_565;
+   Bitmap decoded;try(InputStream in=ctx.getAssets().open(path)){decoded=BitmapFactory.decodeStream(in,null,o);}
+   if(decoded==null)return;
+   // Exact centre-crop to screen aspect, then scale to exact
+   // screen pixels: fills every edge, no stretch, no bars,
+   // no half image, sharp at native resolution.
+   float scale=Math.max((float)targetW/decoded.getWidth(),(float)targetH/decoded.getHeight());
+   int cropW=Math.min(decoded.getWidth(),Math.round(targetW/scale));
+   int cropH=Math.min(decoded.getHeight(),Math.round(targetH/scale));
+   int cropX=Math.max(0,(decoded.getWidth()-cropW)/2);
+   int cropY=Math.max(0,(decoded.getHeight()-cropH)/2);
+   Bitmap cropped=Bitmap.createBitmap(decoded,cropX,cropY,cropW,cropH);
+   Bitmap b=Bitmap.createScaledBitmap(cropped,targetW,targetH,true);
+   if(cropped!=decoded&&cropped!=b)cropped.recycle();
+   if(decoded!=b)decoded.recycle();
+   h.post(()->{
+    if(gen!=generation){if(b!=shownBitmap)b.recycle();return;} // stale decode
+    Bitmap old=shownBitmap;shownPath=path;shownBitmap=b;
+    front.animate().cancel();back.animate().cancel();
+    // Alternate views: incoming fades in ON TOP of the shown one.
+    final ImageView incoming=backIsShown?front:back;
+    final ImageView outgoing=backIsShown?back:front;
+    // Incoming above outgoing but BELOW scrim/content:
+    // re-insert at wallpaper layer index, never bringToFront
+    // (that would cover the whole UI with wallpaper).
+    android.view.ViewParent parent=incoming.getParent();
+    if(parent instanceof android.view.ViewGroup){android.view.ViewGroup vg=(android.view.ViewGroup)parent;
+     android.view.ViewGroup.LayoutParams lp=incoming.getLayoutParams();
+     vg.removeView(incoming);vg.addView(incoming,Math.min(3,vg.getChildCount()),lp);}
+    incoming.setImageBitmap(b);incoming.setAlpha(fade?0f:1f);
+    incoming.animate().alpha(1f).setDuration(fade?500:0).withEndAction(()->{
+     if(gen!=generation)return;
+     backIsShown=!backIsShown;
+     // Outgoing cleared first, recycled only after a delay so
+     // no in-flight draw can touch a recycled bitmap.
+     outgoing.setImageBitmap(null);outgoing.setAlpha(0f);
+     if(old!=null&&old!=b)h.postDelayed(()->{if(old!=shownBitmap&&!old.isRecycled())old.recycle();},1000);
+    }).start();
+    if(listener!=null)listener.onWallpaper(path,idx,files.size());
+   });}catch(Exception ignored){}}).start();}
 }

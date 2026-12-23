@@ -86,6 +86,6 @@ public class WeatherLoopView extends View {
         if (condition.equals("storm") && (now / 2600) % 3 == 0 && now % 2600 < 130) {
             canvas.drawColor(0x66FFFFFF); // lightning flash
         }
-        postInvalidateOnAnimation();
+        postInvalidateDelayed(100); // 10fps is plenty, saves low-end GPU
     }
 }
