@@ -79,7 +79,7 @@ public class Assistant {
     }
 
     private static void goHome(Context ctx) {
-        ctx.startActivity(new Intent(ctx, MainActivity.class).addFlags(
+        ctx.startActivity(new Intent(ctx, AvanHomeActivity.class).addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
     }
 

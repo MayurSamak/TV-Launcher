@@ -199,6 +199,9 @@ public class AvanHomeActivity extends Activity {
     private float uiScale = 1f;
     private boolean lowEnd;
     private View splashView;
+    private int wallpaperThumbGen;
+    private final java.util.concurrent.ExecutorService thumbExec =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
     private final java.util.List<View> chipButtons = new ArrayList<>();
     private java.util.Map<String,String> appCache; // label->package, built once
     private void computeUiScale() {
@@ -745,18 +748,64 @@ public class AvanHomeActivity extends Activity {
 
         // SPLASH (MAYUR 2026-12-23): his yellow NFS car photo first,
         // then the launcher. Any key/tap skips it.
+        FrameLayout splashBox = new FrameLayout(this);
+        splashBox.setBackgroundColor(0xFF05070D);
         ImageView splash = new ImageView(this);
         splash.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        splash.setBackgroundColor(0xFF05070D);
         try (java.io.InputStream in = getAssets().open("splash.jpg")) {
             android.graphics.BitmapFactory.Options o =
                     new android.graphics.BitmapFactory.Options();
+            o.inSampleSize = 2; // 1920x1080 source -> light on low-end TV
             o.inPreferredConfig = android.graphics.Bitmap.Config.RGB_565;
             splash.setImageBitmap(android.graphics.BitmapFactory.decodeStream(in, null, o));
-        } catch (Exception ignore) {}
-        splash.setOnClickListener(v -> hideSplash());
-        splashView = splash;
-        root.addView(splash, new FrameLayout.LayoutParams(-1, -1));
+        } catch (Throwable ignore) {}
+        splashBox.addView(splash, new FrameLayout.LayoutParams(-1, -1));
+        // Dark road scrim so the name sits ON the road, readable.
+        View roadScrim = new View(this);
+        roadScrim.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x00000000, 0x00000000, 0xB3000000, 0xE6000000}));
+        splashBox.addView(roadScrim, new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout splashText = new LinearLayout(this);
+        splashText.setOrientation(LinearLayout.VERTICAL);
+        splashText.setGravity(Gravity.CENTER_HORIZONTAL);
+        TextView splashName = new TextView(this);
+        splashName.setText("MS TV LAUNCHER");
+        splashName.setTextColor(Color.WHITE);
+        splashName.setTypeface(Typeface.create("sans-serif-black", Typeface.BOLD_ITALIC));
+        ts(splashName, 64);
+        splashName.setLetterSpacing(0.14f);
+        splashName.setGravity(Gravity.CENTER);
+        splashName.setIncludeFontPadding(false);
+        splashName.setShadowLayer(dp(10), 0, dp(5), 0xFF000000);
+        splashText.addView(splashName);
+        View splashBar = new View(this);
+        GradientDrawable barGrad = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{0xFFF58C9D, 0xFFF26060, 0xFFF78E3B});
+        barGrad.setCornerRadius(dp(4));
+        splashBar.setBackground(barGrad);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(520), dp(7));
+        barLp.gravity = Gravity.CENTER_HORIZONTAL;
+        barLp.setMargins(0, dp(14), 0, dp(12));
+        splashText.addView(splashBar, barLp);
+        TextView splashSub = new TextView(this);
+        splashSub.setText("BY  MAYUR  SAMAK");
+        splashSub.setTextColor(0xFFFFD9A8);
+        splashSub.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        ts(splashSub, 19);
+        splashSub.setLetterSpacing(0.42f);
+        splashSub.setGravity(Gravity.CENTER);
+        splashSub.setIncludeFontPadding(false);
+        splashSub.setShadowLayer(dp(6), 0, dp(3), 0xFF000000);
+        splashText.addView(splashSub);
+        FrameLayout.LayoutParams stLp = new FrameLayout.LayoutParams(-1, -2);
+        stLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        stLp.setMargins(dp(60), 0, dp(60), dp(64)); // on the road, lower third
+        splashBox.addView(splashText, stLp);
+        splashBox.setOnClickListener(v -> hideSplash());
+        splashView = splashBox;
+        root.addView(splashBox, new FrameLayout.LayoutParams(-1, -1));
 
         setContentView(root);
         tts = new TextToSpeech(this, status -> {
@@ -870,6 +919,45 @@ public class AvanHomeActivity extends Activity {
             } else if (e.getAction() == KeyEvent.ACTION_UP) {
                 handler.removeCallbacks(okLongPress);
                 if (okLongFired) { okLongFired = false; return true; } // no click after hold
+            }
+        }
+        // DOCK LEFT/RIGHT (v1.4 fix): explicit move along the bottom
+        // dock on EVERY screen — Android focus search lost it when the
+        // apps row was GONE / panel was a ScrollView, so focus never
+        // reached Cricket/News/etc. OK then opens that screen directly.
+        if (e.getAction() == KeyEvent.ACTION_DOWN
+                && (code == KeyEvent.KEYCODE_DPAD_LEFT
+                || code == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+            View f = getCurrentFocus();
+            int di = navButtons.indexOf(f);
+            if (di >= 0) {
+                int ni = code == KeyEvent.KEYCODE_DPAD_RIGHT
+                        ? Math.min(navButtons.size() - 1, di + 1)
+                        : Math.max(0, di - 1);
+                navButtons.get(ni).requestFocus();
+                return true;
+            }
+        }
+        // DOWN from an inner screen/popup lands on the dock tab for
+        // the current screen; UP from the dock returns into the screen.
+        if (e.getAction() == KeyEvent.ACTION_DOWN && !onHome()
+                && (code == KeyEvent.KEYCODE_DPAD_DOWN
+                || code == KeyEvent.KEYCODE_DPAD_UP)) {
+            View f = getCurrentFocus();
+            if (code == KeyEvent.KEYCODE_DPAD_UP && navButtons.contains(f)) {
+                View first = firstFocusable(panel);
+                if (first != null) { first.requestFocus(); return true; }
+            }
+            if (code == KeyEvent.KEYCODE_DPAD_DOWN && !navButtons.contains(f)) {
+                View next = f == null ? null
+                        : f.focusSearch(View.FOCUS_DOWN);
+                if (next == null || next == f || navButtons.contains(next)) {
+                    int sel = Math.max(0, navNames.indexOf(screen));
+                    if (!navButtons.isEmpty())
+                        navButtons.get(Math.min(sel, navButtons.size() - 1))
+                                .requestFocus();
+                    return true;
+                }
             }
         }
         // Remote UP/DOWN on Home moves row by row, checked:
@@ -1111,6 +1199,73 @@ public class AvanHomeActivity extends Activity {
                     .setDuration(140).start();
         };
     }
+    /** Real installed-app icon as a bitmap (v1.4 fix). Setting an
+     *  AdaptiveIconDrawable / leanback banner drawable straight on an
+     *  ImageView rendered invisible/clipped on many TVs (no bounds,
+     *  huge intrinsic size). Drawing it into a fixed bitmap with
+     *  explicit bounds always shows the real icon. */
+    private android.graphics.Bitmap appIconBitmap(String pkg, int sizePx) {
+        try {
+            PackageManager pm = getPackageManager();
+            Drawable d = null;
+            try { d = pm.getApplicationIcon(pkg); } catch (Throwable ignore) {}
+            if (d == null) {
+                Intent li = pm.getLeanbackLaunchIntentForPackage(pkg);
+                if (li == null) li = pm.getLaunchIntentForPackage(pkg);
+                if (li != null && li.getComponent() != null)
+                    d = pm.getActivityIcon(li.getComponent());
+            }
+            if (d == null) return null;
+            return drawableBitmap(d, sizePx);
+        } catch (Throwable t) { return null; }
+    }
+    private android.graphics.Bitmap drawableBitmap(Drawable d, int sizePx) {
+        try {
+            int size = Math.max(24, sizePx);
+            android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(
+                    size, size, android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas cv = new android.graphics.Canvas(bmp);
+            // Adaptive icons: background full-bleed + foreground inset,
+            // exactly how the TV home screen masks them.
+            if (Build.VERSION.SDK_INT >= 26
+                    && d instanceof android.graphics.drawable.AdaptiveIconDrawable) {
+                android.graphics.drawable.AdaptiveIconDrawable ad =
+                        (android.graphics.drawable.AdaptiveIconDrawable) d;
+                Drawable bg = ad.getBackground(), fg = ad.getForeground();
+                if (bg != null) { bg.setBounds(0, 0, size, size); bg.draw(cv); }
+                else cv.drawColor(0xFFFFFFFF);
+                if (fg != null) {
+                    int inset = (int) (size * 0.16f);
+                    fg.setBounds(inset, inset, size - inset, size - inset);
+                    fg.draw(cv);
+                }
+                return bmp;
+            }
+            int iw = d.getIntrinsicWidth(), ih = d.getIntrinsicHeight();
+            if (iw > size * 2 && ih > 0) { // wide TV banner: centre-crop square
+                float scale = (float) size / ih;
+                int w = Math.round(iw * scale);
+                d.setBounds((size - w) / 2, 0, (size + w) / 2, size);
+            } else {
+                d.setBounds(0, 0, size, size);
+            }
+            d.draw(cv);
+            return bmp;
+        } catch (Throwable t) { return null; }
+    }
+    private ImageView appIconView(String pkg, String label, int sizeDp) {
+        ImageView img = new ImageView(this);
+        img.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        img.setAdjustViewBounds(false);
+        android.graphics.Bitmap bmp = appIconBitmap(pkg, dp(sizeDp) * 2);
+        if (bmp != null) img.setImageBitmap(bmp);
+        else { // honest fallback: coloured initial, never blank
+            img.setBackgroundColor(0xFF2A3444);
+            img.setContentDescription(label);
+        }
+        return img;
+    }
+
     /** One dock tile for a real installed app (real icon + label). */
     private LinearLayout appTile(String name, String pkg, boolean pinnedApp) {
         LinearLayout tile = new LinearLayout(this);
@@ -1129,12 +1284,15 @@ public class AvanHomeActivity extends Activity {
         tile.setBackground(sd);
         tile.setClipChildren(false); tile.setClipToPadding(false);
         tile.setPadding(dp(6), dp(6), dp(6), dp(6));
-        try {
+        android.graphics.Bitmap iconBmp = appIconBitmap(pkg, dp(84));
+        if (iconBmp != null) {
             ImageView img = new ImageView(this);
-            img.setImageDrawable(getPackageManager().getApplicationIcon(pkg));
-            tile.addView(img, new LinearLayout.LayoutParams(dp(42), dp(42)));
-        } catch (Exception e) {
-            TextView g = text(name.substring(0, 1), 20, Color.WHITE);
+            img.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            img.setImageBitmap(iconBmp);
+            tile.addView(img, new LinearLayout.LayoutParams(dp(46), dp(46)));
+        } else {
+            TextView g = text(name == null || name.isEmpty() ? "?"
+                    : name.substring(0, 1), 20, Color.WHITE);
             g.setGravity(Gravity.CENTER);
             tile.addView(g, new LinearLayout.LayoutParams(-1, dp(42)));
         }
@@ -1213,10 +1371,8 @@ public class AvanHomeActivity extends Activity {
             pill.setPadding(dp(12), dp(8), dp(16), dp(8));
             pill.setBackground(focusBg(glass(22), 22));
             pill.setFocusable(true); pill.setClickable(true);
-            ImageView img = new ImageView(this);
-            try { img.setImageDrawable(pm.getApplicationIcon(pkg)); }
-            catch (Exception ignore) {}
-            pill.addView(img, new LinearLayout.LayoutParams(dp(40), dp(40)));
+            pill.addView(appIconView(pkg, label, 40),
+                    new LinearLayout.LayoutParams(dp(40), dp(40)));
             TextView n = text("  " + (isPinned ? "\u2713 " : "") + label, 15, Color.WHITE);
             n.setSingleLine(true); n.setEllipsize(TextUtils.TruncateAt.END);
             pill.addView(n);
@@ -1279,6 +1435,7 @@ public class AvanHomeActivity extends Activity {
         }
         scrollPanel.setLayoutParams(spLp);
         updateGreeting();
+        try {
         switch (s) {
             case "Apps": case "Media Wall": showApps(); break;
             case "Car": showSimple("Car", "Range, fuel and battery from Home Assistant via the home server."); break;
@@ -1311,6 +1468,17 @@ public class AvanHomeActivity extends Activity {
             case "Guest": showGuest(); break;
             case "AddApp": showAppPicker(); break;
             default: showHome();
+        }
+        } catch (Throwable t) {
+            // v1.4: no option may crash the launcher. Show a safe card.
+            try {
+                panel.removeAllViews();
+                LinearLayout c = card(s);
+                line(c, "This option could not open on this TV. Press Back for Home.");
+                LinearLayout r = rowOf(c);
+                r.addView(button("Back home", v -> show("Home")));
+            } catch (Throwable ignore) {}
+            status(s + " could not open — Back for Home.");
         }
         if (popup) {
             // X close button pinned at the top of the popup card.
@@ -1350,6 +1518,11 @@ public class AvanHomeActivity extends Activity {
             scrollPanel.post(() -> {
                 View first = firstFocusable(panel);
                 if (first != null) first.requestFocus();
+                else if (!navButtons.isEmpty()) {
+                    int sel = Math.max(0, navNames.indexOf(screen));
+                    navButtons.get(Math.min(sel, navButtons.size() - 1))
+                            .requestFocus();
+                }
             });
         }
     }
@@ -1809,20 +1982,38 @@ public class AvanHomeActivity extends Activity {
     }
 
     /** Phone Remote QR — big, clear, first thing in Settings/More/Jarvis.
-     *  QR carries one-time PIN; after pairing PIN changes, photo useless. */
+     *  QR carries NO PIN (v1.5): scan opens page, human types the PIN
+     *  shown on TV. PIN is one-time and expires in 10 minutes.
+     *  v1.6: disconnecting (phone or TV button) auto-resets — every
+     *  session token dies, PIN rotates, this screen shows the new
+     *  PIN for the next device. */
     private void showRemote() {
         LinearLayout c = card("\u25A6 Phone Remote \u2014 QR + PIN");
         addRemoteQr(c);
+        int connected = controlServer == null ? 0 : controlServer.sessionCount();
+        line(c, connected == 0
+                ? "No device connected. Pair with the PIN above."
+                : connected + " device(s) connected. Disconnect resets "
+                        + "everything: all sessions end and a new PIN starts.");
         LinearLayout r = rowOf(c);
-        r.addView(button("New PIN", v -> { ControlServer.PIN = ControlServer.newPinPublic(); show("Remote"); }));
+        r.addView(button("Disconnect all + New PIN", v -> {
+            if (controlServer != null) controlServer.disconnectAllFromTv();
+            else ControlServer.rotatePin();
+            show("Remote");
+            status("Disconnected all devices. New PIN ready above.");
+        }));
+        r.addView(button("New PIN only", v -> { ControlServer.rotatePin(); show("Remote"); }));
         r.addView(button("Close", v -> show("Home")));
     }
     private void addRemoteQr(LinearLayout c) {
+        ControlServer.ensureFreshPin();
         line(c, "1. Phone and TV same Wi-Fi.  2. Scan QR with phone camera.  "
-                + "3. It pairs by itself. PC: open http://" + controlAddress()
-                + " and enter PIN below. Never port-forward this.");
+                + "3. Type the PIN below on the phone (valid 10 minutes, "
+                + "one-time). PC: open http://" + controlAddress()
+                + " Disconnecting any device ends all sessions and "
+                + "starts a new PIN. Never port-forward this.");
         try {
-            String url = "http://" + controlAddress() + "/?pin=" + ControlServer.PIN;
+            String url = "http://" + controlAddress() + "/";
             com.google.zxing.common.BitMatrix m = new com.google.zxing.MultiFormatWriter()
                     .encode(url, com.google.zxing.BarcodeFormat.QR_CODE, 440, 440);
             android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(
@@ -2025,9 +2216,9 @@ public class AvanHomeActivity extends Activity {
             pill.setPadding(dp(14), dp(8), dp(18), dp(8));
             pill.setBackground(focusBg(glass(22), 22));
             pill.setFocusable(true); pill.setClickable(true);
-            ImageView img = new ImageView(this);
-            img.setImageDrawable(ri.loadIcon(pm));
-            pill.addView(img, new LinearLayout.LayoutParams(dp(40), dp(40))); // real icon, clear
+            pill.addView(appIconView(ri.activityInfo.packageName,
+                    String.valueOf(ri.loadLabel(pm)), 40),
+                    new LinearLayout.LayoutParams(dp(40), dp(40))); // real icon, clear
             TextView n = text("  " + ri.loadLabel(pm), 16, Color.WHITE);
             pill.addView(n);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
@@ -2035,10 +2226,7 @@ public class AvanHomeActivity extends Activity {
             pill.setLayoutParams(lp);
             pill.setOnFocusChangeListener((v, f) ->
                     v.animate().scaleX(f ? 1.04f : 1f).scaleY(f ? 1.04f : 1f).setDuration(100).start());
-            pill.setOnClickListener(v -> {
-                Intent launch = pm.getLaunchIntentForPackage(ri.activityInfo.packageName);
-                if (launch != null) startActivity(launch);
-            });
+            pill.setOnClickListener(v -> launchPackage(ri.activityInfo.packageName));
             row.addView(pill);
         }
         if (apps.isEmpty()) line(c, "No launchable apps found.");
@@ -2230,6 +2418,7 @@ public class AvanHomeActivity extends Activity {
 
     /** Wallpaper overlay: thumbnails, checkmark on current, Add/Delete/Close. */
     private void showWallpaperOverlay() {
+        wallpaperThumbGen++; // cancel stale thumbnail decodes
         LinearLayout c = card("Wallpaper + Theme");
         // Theme selection lives here (MAYUR 2026-12-23): top-right
         // Wallpaper icon -> Wallpaper choices + Theme choices.
@@ -2266,17 +2455,39 @@ public class AvanHomeActivity extends Activity {
             lp.setMargins(dp(6), dp(6), dp(6), dp(6));
             tile.setLayoutParams(lp);
             row.addView(tile);
-            new Thread(() -> {
-                try (java.io.InputStream in = getAssets().open(path)) {
+            // v1.4 crash fix: was 18 parallel threads decoding 8K
+            // thumbs at once = OOM crash on low-end TV. Now ONE
+            // sequential worker, sampled down to tile size, RGB565,
+            // cancelled when the overlay is rebuilt/closed.
+            final int gen = wallpaperThumbGen;
+            thumbExec.execute(() -> {
+                if (gen != wallpaperThumbGen) return;
+                try {
+                    android.graphics.BitmapFactory.Options bounds =
+                            new android.graphics.BitmapFactory.Options();
+                    bounds.inJustDecodeBounds = true; bounds.inScaled = false;
+                    try (java.io.InputStream in = getAssets().open(path)) {
+                        android.graphics.BitmapFactory.decodeStream(in, null, bounds);
+                    }
+                    int sample = 1;
+                    while (bounds.outWidth / (sample * 2) >= 320
+                            && bounds.outHeight / (sample * 2) >= 180) sample *= 2;
                     android.graphics.BitmapFactory.Options o =
                             new android.graphics.BitmapFactory.Options();
-                    o.inSampleSize = 16;
+                    o.inSampleSize = sample; o.inScaled = false;
                     o.inPreferredConfig = android.graphics.Bitmap.Config.RGB_565;
-                    android.graphics.Bitmap bmp =
-                            android.graphics.BitmapFactory.decodeStream(in, null, o);
-                    handler.post(() -> thumb.setImageBitmap(bmp));
-                } catch (Exception ignore) {}
-            }).start();
+                    android.graphics.Bitmap bmp;
+                    try (java.io.InputStream in = getAssets().open(path)) {
+                        bmp = android.graphics.BitmapFactory.decodeStream(in, null, o);
+                    }
+                    if (bmp == null) return;
+                    handler.post(() -> {
+                        if (gen == wallpaperThumbGen && thumb.isAttachedToWindow())
+                            thumb.setImageBitmap(bmp);
+                        else if (!bmp.isRecycled()) bmp.recycle();
+                    });
+                } catch (Throwable ignore) {} // OOM here must never crash
+            });
         }
         LinearLayout r = rowOf(c);
         r.addView(button("\uFF0B Add", v -> {
@@ -2728,6 +2939,7 @@ public class AvanHomeActivity extends Activity {
     void handleCommand(String raw) { handleCommand(raw, "text"); }
 
     void handleCommand(String raw, String source) {
+        if (raw != null && raw.length() > 300) raw = raw.substring(0, 300);
         String low = raw == null ? "" : raw.toLowerCase(Locale.ENGLISH);
         // Sleep / off phrases (MAYUR 2026-12-21): "sleep", "don't
         // want", "not now", "off assistant", "stop", Hindi too.
@@ -3194,13 +3406,14 @@ public class AvanHomeActivity extends Activity {
             try {
                 HttpURLConnection c = (HttpURLConnection)
                         new URL(base + "/tv/checks/status").openConnection();
+                c.setInstanceFollowRedirects(false);
                 c.setConnectTimeout(6000); c.setReadTimeout(6000);
                 if (!store.tvKey().isEmpty())
                     c.setRequestProperty("Authorization", "Bearer " + store.tvKey());
                 BufferedReader r = new BufferedReader(
                         new InputStreamReader(c.getInputStream()));
                 StringBuilder sb = new StringBuilder(); String line;
-                while ((line = r.readLine()) != null) sb.append(line);
+                while ((line = r.readLine()) != null) { sb.append(line); if (sb.length() > 262144) throw new Exception("response too large"); }
                 r.close();
                 JSONObject o = new JSONObject(sb.toString());
                 JSONArray alerts = o.optJSONArray("alerts");
@@ -3240,13 +3453,14 @@ public class AvanHomeActivity extends Activity {
             try {
                 HttpURLConnection c = (HttpURLConnection)
                         new URL(base + "/tv/note").openConnection();
+                c.setInstanceFollowRedirects(false);
                 c.setConnectTimeout(5000); c.setReadTimeout(5000);
                 if (!store.tvKey().isEmpty())
                     c.setRequestProperty("Authorization", "Bearer " + store.tvKey());
                 BufferedReader r = new BufferedReader(
                         new InputStreamReader(c.getInputStream()));
                 StringBuilder sb = new StringBuilder(); String line;
-                while ((line = r.readLine()) != null) sb.append(line);
+                while ((line = r.readLine()) != null) { sb.append(line); if (sb.length() > 262144) throw new Exception("response too large"); }
                 r.close();
                 JSONObject o = new JSONObject(sb.toString());
                 runOnUiThread(() -> {
@@ -3274,7 +3488,16 @@ public class AvanHomeActivity extends Activity {
                 handler.post(() -> applyControl(path, body));
                 return true;
             }
-            @Override public String requiredKey() { return store.tvKey(); }
+            @Override public void onRemoteReset() {
+                // Phone disconnected: sessions cleared, PIN rotated.
+                // Refresh QR/PIN screen if showing, else tell the user.
+                handler.post(() -> {
+                    if (screen.equals("Remote") || screen.equals("Checks"))
+                        show(screen);
+                    status("Device disconnected \u2014 sessions reset, "
+                            + "new PIN in Settings \u2192 Phone Remote.");
+                });
+            }
             @Override public String controlHtml() {
                 try (java.io.InputStream in = getAssets().open("control.html")) {
                     java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
@@ -3295,7 +3518,7 @@ public class AvanHomeActivity extends Activity {
         try {
             o.put("screen", screen);
             o.put("guest", guest);
-            o.put("greeting", store.greetingName());
+            o.put("greeting", guest ? "Guest" : store.greetingName());
             o.put("weather", condText + " " + tempText);
             o.put("place", store.place());
             o.put("sample", store.sampleData());
@@ -3304,9 +3527,9 @@ public class AvanHomeActivity extends Activity {
             o.put("autoAssistant", assistant.autoAssistant());
             o.put("theme", theme.name);
             JSONObject note = new JSONObject();
-            note.put("title", assistant.sideNoteTitle());
-            note.put("text", assistant.sideNoteText());
-            note.put("visible", assistant.sideNoteVisible());
+            note.put("title", guest ? "" : assistant.sideNoteTitle());
+            note.put("text", guest ? "" : assistant.sideNoteText());
+            note.put("visible", !guest && assistant.sideNoteVisible());
             o.put("note", note);
             JSONObject checks = new JSONObject(checksJson());
             checks.put("lastCheckAt", assistant.lastCheckAt());
@@ -3314,22 +3537,36 @@ public class AvanHomeActivity extends Activity {
             o.put("checks", checks);
             o.put("briefEnabled", assistant.briefEnabled());
             o.put("briefTime", assistant.briefTime());
-            o.put("approvalsPending", assistant.approvals().size());
-            o.put("buildQueue", assistant.buildQueue().size());
+            o.put("approvalsPending", guest ? 0 : assistant.approvals().size());
+            o.put("buildQueue", guest ? 0 : assistant.buildQueue().size());
             JSONArray mem = new JSONArray();
-            for (JSONObject e : assistant.memory()) mem.put(e);
+            if (!guest) for (JSONObject e : assistant.memory()) mem.put(e);
             o.put("memory", mem);
         } catch (Exception ignore) {}
         return o.toString();
+    }
+
+    private static String cap(String v, int n) {
+        if (v == null) return "";
+        return v.length() > n ? v.substring(0, n) : v;
+    }
+    private static String whitelist(String v, String... allowed) {
+        for (String a : allowed) if (a.equals(v)) return v;
+        return allowed[0];
+    }
+    private static double clamp(double v) {
+        return Double.isNaN(v) ? 0 : Math.max(-200, Math.min(200, v));
     }
 
     /** Apply one control-website action on the UI thread. */
     private void applyControl(String path, JSONObject b) {
         switch (path) {
             case "/api/note":
-                assistant.setSideNote(b.optString("title", "Side note"),
-                        b.optString("text", ""), b.optBoolean("visible", true),
-                        b.optLong("expiresAt", 0));
+                assistant.setSideNote(cap(b.optString("title", "Side note"), 80),
+                        cap(b.optString("text", ""), 500),
+                        b.optBoolean("visible", true),
+                        Math.min(b.optLong("expiresAt", 0),
+                                System.currentTimeMillis() + 7L * 86400000));
                 if (screen.equals("Home")) updateSideNote();
                 status("Side note updated from control website.");
                 break;
@@ -3338,32 +3575,44 @@ public class AvanHomeActivity extends Activity {
                 if (screen.equals("Home")) updateSideNote();
                 break;
             case "/api/command":
-                handleCommand(b.optString("command", ""), "text");
+                handleCommand(cap(b.optString("command", ""), 200), "text");
                 break;
             case "/api/wallpaper/next":
                 if (wallpaper != null) wallpaper.next();
                 status("Next wallpaper (control website).");
                 break;
             case "/api/guest":
-                guest = b.optBoolean("on", true);
+                if (!b.optBoolean("on", true)) {
+                    status("Guest mode off needs the household PIN on TV.");
+                    break;
+                }
+                guest = true;
                 buildNav(); show("Home");
                 status("Guest mode " + (guest ? "on" : "off") + " (control website).");
                 break;
             case "/api/lights":
-                serverPost("/tv/lights", b.toString());
+                serverPost("/tv/lights", "{\"action\":\""
+                        + whitelist(b.optString("action", ""),
+                                "on", "off", "dim", "bright") + "\"}");
                 show("Lights");
                 status("Lights " + b.optString("action", "") + " (control website).");
                 break;
             case "/api/music":
-                serverPost("/tv/music", b.toString());
+                serverPost("/tv/music", "{\"action\":\""
+                        + whitelist(b.optString("action", ""),
+                                "play", "pause", "next", "prev", "stop") + "\"}");
                 show("Music");
                 status("Music " + b.optString("action", "") + " (control website).");
                 break;
             case "/api/screen":
-                show(b.optString("screen", "Home"));
+                show(whitelist(b.optString("screen", "Home"), "Home",
+                        "Jarvis", "Lights", "Media", "Music", "Cricket",
+                        "News", "More", "Settings", "Remote", "Themes",
+                        "Wallpaper", "Guest", "Memory", "Checks", "Day",
+                        "Brief", "Approvals", "Build", "Account", "Input"));
                 break;
             case "/api/memory/add":
-                assistant.addMemory(b.optString("kind", "fact"), b.optString("text", ""));
+                assistant.addMemory(whitelist(b.optString("kind", "fact"), "fact", "preference", "person", "task"), cap(b.optString("text", ""), 300));
                 if (screen.equals("Memory")) show("Memory");
                 break;
             case "/api/memory/delete":
@@ -3371,10 +3620,11 @@ public class AvanHomeActivity extends Activity {
                 if (screen.equals("Memory")) show("Memory");
                 break;
             case "/api/settings":
-                if (b.has("language")) assistant.setLanguage(b.optString("language"));
+                if (b.has("language")) assistant.setLanguage(whitelist(b.optString("language"), "auto", "en", "hi", "hinglish"));
                 if (b.has("briefEnabled") || b.has("briefTime"))
                     assistant.saveBrief(b.optBoolean("briefEnabled", assistant.briefEnabled()),
-                            b.optString("briefTime", assistant.briefTime()));
+                            b.optString("briefTime", "").matches("([01]\\d|2[0-3]):[0-5]\\d")
+                                    ? b.optString("briefTime") : assistant.briefTime());
                 if (b.has("checksEnabled"))
                     assistant.saveChecks(b.optBoolean("checksEnabled"),
                             b.optBoolean("doors", assistant.checkDoors()),
@@ -3386,10 +3636,10 @@ public class AvanHomeActivity extends Activity {
                 remoteKey(b.optString("key", ""));
                 break;
             case "/api/text":
-                remoteText(b.optString("text", ""), b.optBoolean("submit", false));
+                remoteText(cap(b.optString("text", ""), 500), b.optBoolean("submit", false));
                 break;
             case "/api/mouse":
-                remoteMouse(b.optDouble("dx", 0), b.optDouble("dy", 0),
+                remoteMouse(clamp(b.optDouble("dx", 0)), clamp(b.optDouble("dy", 0)),
                         b.optBoolean("click", false));
                 break;
             case "/api/assistant":
@@ -3413,7 +3663,7 @@ public class AvanHomeActivity extends Activity {
                 if (wt != null) applyTheme(wt);
                 break;
             case "/api/app":
-                handleCommand("open " + b.optString("app", ""), "text");
+                handleCommand("open " + cap(b.optString("app", ""), 60), "text");
                 break;
             default:
                 status("Unknown control action: " + path);
@@ -3489,10 +3739,9 @@ public class AvanHomeActivity extends Activity {
             if (submit) injectKey(KeyEvent.KEYCODE_ENTER);
             status("Typed from remote.");
         } else {
-            ClipboardManager cm = (ClipboardManager)
-                    getSystemService(Context.CLIPBOARD_SERVICE);
-            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("remote", text));
-            status("Remote text copied on TV: " + text);
+            // v1.5: never park remote text in the shared clipboard or
+            // echo it on screen (could be a password typed on phone).
+            status("Tap a text field on TV first, then send text.");
         }
     }
     /** Touchpad mouse: move cursor, click = tap at cursor (launcher). */
@@ -3522,17 +3771,10 @@ public class AvanHomeActivity extends Activity {
     /** Real MP4 loop if present, else the animated canvas loop. */
     private void setWeatherLoop(String condition) {
         weatherBg.setCondition(condition);
-        File mp4 = new File("/sdcard/MyTVHome/weather/" + condition + ".mp4");
-        if (mp4.exists()) {
-            videoBg.setVisibility(View.VISIBLE);
-            videoBg.setVideoPath(mp4.getAbsolutePath());
-            videoBg.setOnPreparedListener(mp -> { mp.setLooping(true); mp.setVolume(0f, 0f); videoBg.start(); });
-            videoBg.setOnErrorListener((mp, what, extra) -> { videoBg.setVisibility(View.GONE); return true; });
-        } else {
-            videoBg.stopPlayback();
-            videoBg.setVisibility(View.GONE);
-        }
-        status("Weather loop: " + condition + (mp4.exists() ? " (MP4)" : " (animated placeholder)"));
+        // v1.5: no media from shared /sdcard (any app could plant it).
+        videoBg.stopPlayback();
+        videoBg.setVisibility(View.GONE);
+        status("Weather loop: " + condition + " (animated)");
     }
 
     private void loadWeatherCache() {
@@ -3549,10 +3791,11 @@ public class AvanHomeActivity extends Activity {
                 String url = "https://api.open-meteo.com/v1/forecast?latitude=14.62&longitude=74.84"
                         + "&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&daily=sunrise,sunset&timezone=Asia%2FKolkata";
                 HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                c.setInstanceFollowRedirects(false);
                 c.setConnectTimeout(8000); c.setReadTimeout(8000);
                 BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream()));
                 StringBuilder sb = new StringBuilder(); String line;
-                while ((line = r.readLine()) != null) sb.append(line);
+                while ((line = r.readLine()) != null) { sb.append(line); if (sb.length() > 262144) throw new Exception("response too large"); }
                 r.close();
                 JSONObject cur = new JSONObject(sb.toString()).getJSONObject("current");
                 int t = (int) Math.round(cur.getDouble("temperature_2m"));
@@ -3603,6 +3846,7 @@ public class AvanHomeActivity extends Activity {
             try {
                 HttpURLConnection c = (HttpURLConnection) new URL(base + path).openConnection();
                 c.setRequestMethod("POST");
+                c.setInstanceFollowRedirects(false);
                 c.setConnectTimeout(6000); c.setReadTimeout(6000);
                 c.setRequestProperty("Content-Type", "application/json");
                 if (!store.tvKey().isEmpty())

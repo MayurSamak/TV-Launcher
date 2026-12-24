@@ -2,7 +2,7 @@
 
 **A production-style Android TV home screen — stunning wallpaper, Jarvis voice assistant, live home panels, and 25 themes including Gradient Pink-Orange and Arc Orange.**
 
-Built by [Mayur Samak](https://github.com/MayurSamak) · Package `com.mytvhome` · Version 1.2
+Built by [Mayur Samak](https://github.com/MayurSamak) · Package `com.mytvhome` · Version 1.6
 
 [![Build APK](https://github.com/MayurSamak/TV-Launcher/actions/workflows/build.yml/badge.svg)](https://github.com/MayurSamak/TV-Launcher/actions/workflows/build.yml)
 [![Latest Release](https://img.shields.io/github/v/release/MayurSamak/TV-Launcher?label=latest%20APK)](https://github.com/MayurSamak/TV-Launcher/releases/latest)
@@ -177,13 +177,14 @@ Smart-home control, live calendar/email/car/investment feeds, presence, phone ap
 
 **Easy open — QR / PIN, no typing IP:**
 
-1. On TV: **Settings** — a **QR code + 6-digit one-time PIN** is shown.
-2. **Phone:** scan the QR with the camera (same Wi-Fi). The smart remote + all controls open and pair by themselves. Then browser menu → **Add to Home Screen** — next time it opens like an app, one tap.
-3. **PC:** open `http://<TV-IP>:8771/` (address shown with the QR), enter the PIN once, tap **Connect**. It stays connected on that browser.
+1. On TV: top-right **Settings icon → ▦ Phone Remote — QR + PIN** (first button). Also in **More → Remote** and **Jarvis → Phone Remote QR**. Big QR + 6-digit one-time PIN + address are shown.
+2. **Phone:** scan the QR with the camera (same Wi-Fi). The smart remote opens; type the PIN shown on the TV (QR carries no PIN — a photographed QR is useless). Then browser menu → **Add to Home Screen** — next time it opens like an app, one tap.
+3. **PC:** open `http://<TV-IP>:8771/` (address shown with the QR), enter the PIN once, tap **Connect**. Session lasts 4 hours, then pair again.
 4. Remote: D-pad/OK/Back/Home, volume, media, numbers, keyboard typing, touchpad mouse, app shortcuts — plus side note, Jarvis, wallpaper, theme, guest, lights/music, memory, settings below it.
+5. **Disconnect = auto-reset:** tap **Disconnect** on the phone/PC page, or **Disconnect all + New PIN** on the TV Remote screen. Every device session ends immediately, the PIN changes, and the TV shows the fresh PIN — the next device pairs as a brand-new session with the new PIN. The old PIN and old tokens are useless.
 
-- LAN only. **Never port-forward port 8771.**
-- Wrong PIN 5 times = 5-minute lock for that device. PIN is one-time: it changes after every successful pairing and every app restart, so a photographed QR cannot be reused. Sessions expire after 12 hours.
+- LAN only. **Never port-forward port 8771.** The TV IP/QR/PIN are shown only inside Settings → Phone Remote, never on the home screen.
+- Wrong PIN 5 times = 5-minute lock for that device; 15 wrong from anywhere = 10-minute global lock and the PIN changes. PIN is one-time and expires after 10 minutes. Sessions are 256-bit, stored hashed, expire after 4 hours (max 4), and work only from the paired device's IP address.
 - Big actions from the website still hit the approval gate.
 
 ---
@@ -191,7 +192,7 @@ Smart-home control, live calendar/email/car/investment feeds, presence, phone ap
 
 ## Guest Mode
 
-Guest mode keeps only apps, casting, cricket, and news. Settings, Play Store, Lights, memory, and private panels are blocked — by remote and by voice. Unlocking needs the household PIN (salted SHA-256, 3 wrong tries = 5-minute lock).
+Guest mode keeps only apps, casting, cricket, and news. Settings, Play Store, Lights, memory, and private panels are blocked — by remote and by voice. Unlocking needs the household PIN (PBKDF2-HMAC-SHA256, 120k rounds, 3 wrong tries = 5-minute lock). Guest mode cannot be turned off from the website or by voice.
 
 ---
 
@@ -378,7 +379,7 @@ TV-Launcher/
 
 ## Privacy & Safety
 
-- The TV holds **no house passwords and no Home Assistant token** — only a revocable TV key for the home server.
+- The TV holds **no house passwords and no Home Assistant token** — only a revocable TV key for the home server, stored AES-256-GCM encrypted in AndroidKeyStore (never plaintext, never a website credential).
 - Locks and alarm are never controlled from the remote; they need phone approval.
 - Calendar is read only after you grant permission, and only to show today's events.
 - The control website is LAN-only. Do not expose it to the internet.
@@ -484,6 +485,36 @@ GitHub: [@MayurSamak](https://github.com/MayurSamak)
 The **code** in this repository is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for the full text. You may use, copy, modify, merge, publish, distribute, sublicense, and sell copies of the code, as long as the copyright and permission notices are kept. The software is provided "as is", without warranty.
 
 **Not covered by MIT:** the bundled wallpaper images and any movie/series/game/brand artwork or logos. Those belong to their respective owners and are included for personal TV use only. If you fork or redistribute this project publicly, replace the wallpapers and brand artwork with your own.
+
+## v1.6 — 2026-12-24 (disconnect auto-reset + remaining security)
+
+- **Disconnect auto-reset** — **Disconnect** button on the phone/PC control page and **Disconnect all + New PIN** on the TV Remote screen. Either one invalidates **all** session tokens immediately and rotates the PIN; if the QR/PIN screen is showing on the TV it refreshes itself with the new PIN, otherwise a status line says a new PIN is ready in Settings → Phone Remote. Next connection is a new session with the new PIN. Anti-grinding lockouts are **not** reset by disconnecting.
+- **Session bound to device IP** — a copied/stolen token does not work from any other phone or PC on the Wi-Fi; if the device IP changes, pair again with the PIN on TV.
+- **Atomic one-time PIN** — pairing is a single locked step, so the same PIN can never pair two devices at once, and a disconnect-reset cannot race a pairing in flight. A rotated PIN is never the same as the previous PIN.
+- **Request-smuggling defence** — duplicate Host/Origin/Authorization/Content-Type headers are refused outright.
+- **Phone page hygiene** — Disconnect wipes the token from the browser immediately; any dead/expired token is cleared automatically when the TV says the session ended; PIN field clears after connecting.
+- **Connected count on TV** — Remote screen shows how many devices are connected before you disconnect them.
+- **Re-checked clean** — manifest (only the launcher activity and protected boot receiver exported, backup off, cleartext off), no WebView/JS bridge, no shell exec, no hardcoded secrets. Remaining honest limit is unchanged: the phone page is HTTP inside home Wi-Fi (a TV cannot get trusted TLS for a LAN IP) — PIN + hashed, expiring, IP-bound token is the protection. Never port-forward 8771.
+
+## v1.5 — 2026-12-24 (security highest priority)
+
+- **Deep security audit + fix** — PIN removed from QR (scan opens page, type PIN from TV), PIN expires in 10 minutes, global anti-grinding lockout, session tokens hashed at rest, 4-hour expiry, max 4 sessions, home-server TV key no longer works as a website login.
+- **Control server hardened** — Host/Origin/DNS-rebinding checks, cross-site fetch refused, JSON-only POST, exact path whitelist, bounded threads/connections/rate/body, no chunked encoding, strict CSP + security headers, no CORS.
+- **Guest privacy** — website state is redacted in guest mode (no names, note, memory, approvals); guest mode cannot be switched off remotely or by voice — household PIN on TV only.
+- **Secrets at rest** — TV key AES-256-GCM in AndroidKeyStore (legacy plaintext migrated + erased), household PIN PBKDF2 120k rounds, home-server URL validated (https, real host, no userinfo/query), no HTTP redirects followed, all server responses size-capped.
+- **Least privilege** — camera feature removed, backup fully off, release build minified/shrunk, no media loaded from shared /sdcard, remote text never parked in clipboard or echoed, all website inputs length-capped and whitelisted (screens, lights/music actions, memory kind, language, brief time).
+- **Honest limit** — phone page is HTTP inside home Wi-Fi (TV cannot get trusted TLS for a LAN IP); PIN + expiring hashed token protects it. Never port-forward 8771. Samsung Tizen/LG webOS cannot install APKs.
+
+## v1.4 — 2026-12-24
+
+- **Wallpaper crash fixed** — thumbnails now decode one-by-one, sampled to tile size (was 18 parallel 8K decodes = out-of-memory crash on low-end TVs). Every option/screen is crash-guarded: a failing option shows a safe card, never crashes the launcher.
+- **Dock D-pad fixed** — Left/Right moves along Home · Jarvis · Lights · Media · Music · Cricket · News · More · Settings on every screen; Down from a screen lands on the dock, Up returns into the screen. OK on a dock option opens its screen directly (Cricket shows the cricket screen, etc.).
+- **Installed app icons visible** — real icons are rendered to bitmaps (adaptive icons and wide TV banners included) in the apps row, app picker and Media screen; no more blank/invisible icons.
+- **Splash name** — opening car photo now shows **MS TV LAUNCHER** in bold styled letters on the road, with gradient bar and "BY MAYUR SAMAK".
+
+## v1.3 — 2026-12-24
+
+- **QR easy to find:** Settings first button **▦ Phone Remote — QR + PIN**, also More → Remote and Jarvis → Phone Remote QR. Big QR, PIN and address, New PIN button. (Before: buried in More → Checks.)
 
 ## v1.2 — 2026-12-24
 

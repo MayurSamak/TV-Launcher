@@ -62,9 +62,12 @@
   <div class="sub">Control the TV launcher from your phone or PC on the same Wi-Fi:
     side note, wallpaper, lights, music, guest mode, Jarvis commands, memory and settings.</div>
   <div id="state" style="margin-top:12px"></div>
-  <label for="pin">PIN shown on TV (QR scan fills this automatically)</label>
+  <label for="pin">PIN shown on TV (shown on TV, valid 10 minutes)</label>
   <div style="display:flex;gap:8px"><input id="pin" inputmode="numeric" maxlength="6" placeholder="6-digit PIN" autocomplete="off">
-  <button onclick="pair()">Connect</button></div>
+  <button onclick="pair()">Connect</button>
+  <button class="warn" onclick="disconnectDevice()">Disconnect</button></div>
+  <div class="sub">Disconnect ends <b>all</b> device sessions and the TV
+    starts a new PIN automatically. Next device pairs with the new PIN.</div>
   <input id="key" type="hidden">
 </header>
 
@@ -240,9 +243,10 @@
 </main>
 
 <footer>
-  Same Wi-Fi only. If a TV key is set, this page sends it with every action;
-  with no key, anyone on your home Wi-Fi can control the TV — set a key in
-  TV Settings. Never port-forward this page to the internet.
+  Same Wi-Fi only. Pair with the one-time PIN shown on the TV
+  (valid 10 minutes). Session expires after 4 hours and works only
+  from this device. Disconnecting resets all sessions + new PIN.
+  Never port-forward this page to the internet.
 </footer>
 <div id="toast"></div>
 
@@ -251,19 +255,30 @@ const $ = id => document.getElementById(id);
 function toast(msg){ const t=$('toast'); t.textContent=msg;
   t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),2600); }
 function headers(){ const h={'Content-Type':'application/json'};
-  const k=sessionStorage.getItem('tvToken')||$('key').value.trim(); if(k) h['Authorization']='Bearer '+k; return h; }
+  const k=sessionStorage.getItem('tvToken'); if(k) h['Authorization']='Bearer '+k; return h; }
 async function pair(){
   const pin=$('pin').value.trim();
   try{ const r=await fetch('/api/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin})});
     const j=await r.json();
-    if(j.ok){ sessionStorage.setItem('tvToken',j.token); toast('Connected to TV'); refresh(); }
+    if(j.ok){ sessionStorage.setItem('tvToken',j.token); $('pin').value='';
+      toast('Connected to TV'); refresh(); }
     else toast(r.status===429?'Too many tries — wait 5 minutes':'Wrong PIN — check TV');
   }catch(e){ toast('Cannot reach the TV — same Wi-Fi?'); }
+}
+async function disconnectDevice(){
+  if(!sessionStorage.getItem('tvToken')){ toast('Not connected'); return; }
+  if(!confirm('Disconnect? All device sessions end and the TV starts a new PIN.')) return;
+  try{ await fetch('/api/disconnect',{method:'POST',headers:headers(),body:'{}'}); }
+  catch(e){ /* token is wiped below either way */ }
+  sessionStorage.removeItem('tvToken'); $('pin').value='';
+  $('state').innerHTML='<span class="pill">Disconnected — new PIN is on the TV</span>';
+  toast('Disconnected. New PIN on TV — pair again to reconnect.');
 }
 async function post(path, body){
   try{
     const r=await fetch(path,{method:'POST',headers:headers(),body:JSON.stringify(body||{})});
-    if(r.status===401){ toast('Enter the PIN shown on TV, tap Connect'); return; }
+    if(r.status===401){ sessionStorage.removeItem('tvToken');
+      toast('Session ended — enter the new PIN shown on TV'); refresh(); return; }
     toast(r.ok?'Done on TV':'TV said no ('+r.status+')');
     setTimeout(refresh,600);
   }catch(e){ toast('Cannot reach the TV — same Wi-Fi?'); }
@@ -271,7 +286,8 @@ async function post(path, body){
 async function refresh(){
   try{
     const r=await fetch('/api/state',{headers:headers()});
-    if(r.status===401){ $('state').innerHTML='<span class="pill">Enter PIN above</span>'; return; }
+    if(r.status===401){ sessionStorage.removeItem('tvToken');
+      $('state').innerHTML='<span class="pill">Enter PIN above</span>'; return; }
     const s=await r.json();
     $('state').innerHTML =
       '<span class="pill">Screen <b>'+esc(s.screen)+'</b></span>'+
@@ -339,8 +355,7 @@ document.addEventListener('keydown',e=>{
     if(moved<6) post('/api/mouse',{dx:0,dy:0,click:true}); });
 })();
 $('cmd').addEventListener('keydown',e=>{ if(e.key==='Enter') sendCmd(); });
-const qp=new URLSearchParams(location.search).get('pin');
-if(qp){ $('pin').value=qp; history.replaceState(null,'',location.pathname); pair(); } else refresh();
+history.replaceState(null,'',location.pathname); refresh();
 </script>
 </body>
 </html>

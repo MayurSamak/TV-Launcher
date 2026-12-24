@@ -48,7 +48,7 @@ public class AssistantStore {
         JSONObject e = new JSONObject();
         try {
             e.put("kind", kind);
-            e.put("text", text.trim());
+            e.put("text", text.trim().length() > 500 ? text.trim().substring(0, 500) : text.trim());
             e.put("ts", System.currentTimeMillis());
         } catch (Exception ignore) {}
         all.add(e);
@@ -95,7 +95,7 @@ public class AssistantStore {
         try {
             e.put("source", source);       // voice | text | chip
             e.put("lang", lang);           // en | hi | hinglish
-            e.put("text", text.trim());
+            e.put("text", text.trim().length() > 500 ? text.trim().substring(0, 500) : text.trim());
             e.put("ts", System.currentTimeMillis());
         } catch (Exception ignore) {}
         all.add(e);
@@ -202,7 +202,7 @@ public class AssistantStore {
     public void setSideNote(String title, String text, boolean visible, long expiresAt) {
         p.edit().putString("note_title",
                         title == null || title.trim().isEmpty() ? "Side note" : title.trim())
-                .putString("note_text", text == null ? "" : text.trim())
+                .putString("note_text", text == null ? "" : text.trim().length() > 500 ? text.trim().substring(0, 500) : text.trim())
                 .putBoolean("note_visible", visible)
                 .putLong("note_expires", expiresAt)
                 .putLong("note_updated", System.currentTimeMillis()).apply();
@@ -221,6 +221,7 @@ public class AssistantStore {
     }
 
     private void saveList(String key, List<JSONObject> items) {
+        while (items.size() > 200) items.remove(0); // bounded storage (v1.5)
         JSONArray a = new JSONArray();
         for (JSONObject e : items) a.put(e);
         p.edit().putString(key, a.toString()).apply();

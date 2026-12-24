@@ -97,5 +97,5 @@ public class WallpaperCarousel {
      if(old!=null&&old!=b)h.postDelayed(()->{if(old!=shownBitmap&&!old.isRecycled())old.recycle();},1000);
     }).start();
     if(listener!=null)listener.onWallpaper(path,idx,files.size());
-   });}catch(Exception ignored){}}).start();}
+   });}catch(Throwable ignored){}}).start();}
 }
