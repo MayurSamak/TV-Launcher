@@ -188,7 +188,7 @@ public class MainActivity extends Activity {
 
         frame.addView(content, new FrameLayout.LayoutParams(-1, -1));
 
-        hint = "Talk to Jarvis from your phone: http://" + localIp() + ":8080";
+        hint = "Hold OK on the remote to talk to Jarvis";
         assist.setText(hint);
         tts = new TextToSpeech(this, new TextToSpeech.OnInitListener() {
             @Override public void onInit(int status) {
@@ -204,7 +204,7 @@ public class MainActivity extends Activity {
                 if (tts != null) tts.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "reply");
             }
         };
-        if (server == null) { server = new WebServer(this); server.start(); }
+        // v1.2 security: legacy unauthenticated WebServer removed.
         setContentView(frame);
     }
 

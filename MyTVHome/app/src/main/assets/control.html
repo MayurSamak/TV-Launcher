@@ -63,7 +63,7 @@
     side note, wallpaper, lights, music, guest mode, Jarvis commands, memory and settings.</div>
   <div id="state" style="margin-top:12px"></div>
   <label for="pin">PIN shown on TV (QR scan fills this automatically)</label>
-  <div style="display:flex;gap:8px"><input id="pin" inputmode="numeric" maxlength="4" placeholder="4-digit PIN" autocomplete="off">
+  <div style="display:flex;gap:8px"><input id="pin" inputmode="numeric" maxlength="6" placeholder="6-digit PIN" autocomplete="off">
   <button onclick="pair()">Connect</button></div>
   <input id="key" type="hidden">
 </header>
@@ -251,13 +251,13 @@ const $ = id => document.getElementById(id);
 function toast(msg){ const t=$('toast'); t.textContent=msg;
   t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),2600); }
 function headers(){ const h={'Content-Type':'application/json'};
-  const k=localStorage.getItem('tvToken')||$('key').value.trim(); if(k) h['Authorization']='Bearer '+k; return h; }
+  const k=sessionStorage.getItem('tvToken')||$('key').value.trim(); if(k) h['Authorization']='Bearer '+k; return h; }
 async function pair(){
   const pin=$('pin').value.trim();
   try{ const r=await fetch('/api/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin})});
     const j=await r.json();
-    if(j.ok){ localStorage.setItem('tvToken',j.token); toast('Connected to TV'); refresh(); }
-    else toast(r.status===429?'Too many tries — wait 1 minute':'Wrong PIN — check TV');
+    if(j.ok){ sessionStorage.setItem('tvToken',j.token); toast('Connected to TV'); refresh(); }
+    else toast(r.status===429?'Too many tries — wait 5 minutes':'Wrong PIN — check TV');
   }catch(e){ toast('Cannot reach the TV — same Wi-Fi?'); }
 }
 async function post(path, body){
@@ -340,7 +340,7 @@ document.addEventListener('keydown',e=>{
 })();
 $('cmd').addEventListener('keydown',e=>{ if(e.key==='Enter') sendCmd(); });
 const qp=new URLSearchParams(location.search).get('pin');
-if(qp){ $('pin').value=qp; pair(); } else refresh();
+if(qp){ $('pin').value=qp; history.replaceState(null,'',location.pathname); pair(); } else refresh();
 </script>
 </body>
 </html>

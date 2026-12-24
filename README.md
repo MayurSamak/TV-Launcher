@@ -2,7 +2,7 @@
 
 **A production-style Android TV home screen — stunning wallpaper, Jarvis voice assistant, live home panels, and 25 themes including Gradient Pink-Orange and Arc Orange.**
 
-Built by [Mayur Samak](https://github.com/MayurSamak) · Package `com.mytvhome` · Version 1.1
+Built by [Mayur Samak](https://github.com/MayurSamak) · Package `com.mytvhome` · Version 1.3
 
 [![Build APK](https://github.com/MayurSamak/TV-Launcher/actions/workflows/build.yml/badge.svg)](https://github.com/MayurSamak/TV-Launcher/actions/workflows/build.yml)
 [![Latest Release](https://img.shields.io/github/v/release/MayurSamak/TV-Launcher?label=latest%20APK)](https://github.com/MayurSamak/TV-Launcher/releases/latest)
@@ -177,13 +177,13 @@ Smart-home control, live calendar/email/car/investment feeds, presence, phone ap
 
 **Easy open — QR / PIN, no typing IP:**
 
-1. On TV: **Settings** — a **QR code + 4-digit PIN** is shown.
+1. On TV: top-right **Settings icon → ▦ Phone Remote — QR + PIN** (first button). Also in **More → Remote** and **Jarvis → Phone Remote QR**. Big QR + 6-digit one-time PIN + address are shown.
 2. **Phone:** scan the QR with the camera (same Wi-Fi). The smart remote + all controls open and pair by themselves. Then browser menu → **Add to Home Screen** — next time it opens like an app, one tap.
 3. **PC:** open `http://<TV-IP>:8771/` (address shown with the QR), enter the PIN once, tap **Connect**. It stays connected on that browser.
 4. Remote: D-pad/OK/Back/Home, volume, media, numbers, keyboard typing, touchpad mouse, app shortcuts — plus side note, Jarvis, wallpaper, theme, guest, lights/music, memory, settings below it.
 
 - LAN only. **Never port-forward port 8771.**
-- Wrong PIN 5 times = 1 minute lock. PIN changes every TV app restart.
+- Wrong PIN 5 times = 5-minute lock for that device. PIN is one-time: it changes after every successful pairing and every app restart, so a photographed QR cannot be reused. Sessions expire after 12 hours.
 - Big actions from the website still hit the approval gate.
 
 ---
@@ -484,6 +484,18 @@ GitHub: [@MayurSamak](https://github.com/MayurSamak)
 The **code** in this repository is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for the full text. You may use, copy, modify, merge, publish, distribute, sublicense, and sell copies of the code, as long as the copyright and permission notices are kept. The software is provided "as is", without warranty.
 
 **Not covered by MIT:** the bundled wallpaper images and any movie/series/game/brand artwork or logos. Those belong to their respective owners and are included for personal TV use only. If you fork or redistribute this project publicly, replace the wallpapers and brand artwork with your own.
+
+## v1.3 — 2026-12-24
+
+- **QR easy to find:** Settings first button **▦ Phone Remote — QR + PIN**, also More → Remote and Jarvis → Phone Remote QR. Big QR, PIN and address, New PIN button. (Before: buried in More → Checks.)
+
+## v1.2 — 2026-12-24
+
+- **One APK, all Android TV versions** — minSdk 21 (Android 5.0+) kept, targetSdk raised 28 → 34. The old targetSdk 28 was the "old security / can be hacked" install warning; it is gone. Same single APK installs on old and new TVs.
+- **Security hardening** — cleartext HTTP disabled app-wide (weather/home-server HTTPS only, network security config), backup disabled, legacy unauthenticated port-8080 web server removed, internal activity no longer exported, boot receiver only for protected system actions.
+- **Control website** — 6-digit one-time PIN, per-device lockout, 256-bit session tokens expiring in 12 hours, LAN-only clients, bounded requests, no CORS wildcard, security headers. Never port-forward port 8771.
+- **Jarvis hearing fix** — mic permission asked before the spoken prompt; listening starts when "What can I do for you?" finishes (not a fixed timer while TTS talks); recognizer settle delay; one automatic "Say again?" re-listen; hold-OK works from key repeats and during splash; tapping the orb talks; partial results shown live.
+- **Test on TV after install** — hold OK 600 ms, allow microphone once, say "open YouTube"; check default launcher still set; pair phone with the new 6-digit PIN.
 
 ## v1.1 — 2026-12-23
 

@@ -167,6 +167,9 @@ public class AvanHomeActivity extends Activity {
     // wakes on "Jarvis", hold-OK, orb tap, or the control website.
     private boolean assistantAwake = false; // OFF until hold-OK / website (MAYUR 2026-12-23)
     private boolean greetingListen;   // listening for the auto-greet reply
+    private boolean pendingWake;      // hold-OK waiting on mic permission
+    private int voiceRetries;         // one automatic re-listen on no-match
+    private long listenStartedAt;
     private boolean wakeListen;       // asleep: listening only for "Jarvis"
     private static boolean greetedThisProcess;
     private long okDownAt; private boolean okLongFired;
@@ -601,7 +604,7 @@ public class AvanHomeActivity extends Activity {
         orb.setClickable(true);
         orb.setContentDescription("Jarvis orb — hold OK to talk");
         orb.setSleeping(true); // OFF at start (2026-12-23)
-        orb.setOnClickListener(v -> status("Jarvis is off — hold OK to talk, or wake from the control website."));
+        orb.setOnClickListener(v -> wakeAssistant(true)); // tap orb = talk now
         orb.setOnFocusChangeListener((v, f) -> v.invalidate());
         LinearLayout.LayoutParams orbLp = new LinearLayout.LayoutParams(dp(150), dp(150));
         orbLp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -792,7 +795,8 @@ public class AvanHomeActivity extends Activity {
     }
     private boolean isPopup(String s) {
         return s.equals("Display") || s.equals("Input") || s.equals("Wallpaper")
-                || s.equals("Settings") || s.equals("Themes") || s.equals("AddApp");
+                || s.equals("Settings") || s.equals("Themes") || s.equals("AddApp")
+                || s.equals("Remote");
     }
     /** Explicit D-pad wiring: every row knows up/down/left/right. */
     private void wireFocus() {
@@ -830,7 +834,12 @@ public class AvanHomeActivity extends Activity {
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         if (splashView != null && splashView.getVisibility() == View.VISIBLE
-                && e.getAction() == KeyEvent.ACTION_DOWN) { hideSplash(); return true; }
+                && e.getAction() == KeyEvent.ACTION_DOWN) {
+            hideSplash();
+            // A hold-OK during splash still counts (fall through for OK).
+            if (!(e.getKeyCode() == KeyEvent.KEYCODE_DPAD_CENTER
+                    || e.getKeyCode() == KeyEvent.KEYCODE_ENTER)) return true;
+        }
         if (e.getAction() == KeyEvent.ACTION_DOWN
                 && e.getKeyCode() == KeyEvent.KEYCODE_BACK && !onHome()) {
             show("Home"); return true; // popup/inner screen -> home
@@ -840,7 +849,8 @@ public class AvanHomeActivity extends Activity {
         if (e.getAction() == KeyEvent.ACTION_DOWN
                 && (code == KeyEvent.KEYCODE_VOICE_ASSIST
                 || code == KeyEvent.KEYCODE_ASSIST
-                || code == KeyEvent.KEYCODE_SEARCH)) {
+                || code == KeyEvent.KEYCODE_SEARCH
+                || code == KeyEvent.KEYCODE_MEDIA_RECORD)) {
             wakeAssistant(true); return true;
         }
         // HOLD OK (600ms) anywhere = assistant on. Short OK still
@@ -849,7 +859,14 @@ public class AvanHomeActivity extends Activity {
                 || code == KeyEvent.KEYCODE_NUMPAD_ENTER) {
             if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
                 okDownAt = SystemClock.uptimeMillis(); okLongFired = false;
+                handler.removeCallbacks(okLongPress);
                 handler.postDelayed(okLongPress, 600);
+            } else if (e.getAction() == KeyEvent.ACTION_DOWN && !okLongFired
+                    && SystemClock.uptimeMillis() - okDownAt >= 600) {
+                // Some remotes only send key repeats: fire from repeat too.
+                handler.removeCallbacks(okLongPress);
+                okLongPress.run();
+                return true;
             } else if (e.getAction() == KeyEvent.ACTION_UP) {
                 handler.removeCallbacks(okLongPress);
                 if (okLongFired) { okLongFired = false; return true; } // no click after hold
@@ -957,7 +974,7 @@ public class AvanHomeActivity extends Activity {
     private void showMore() {
         LinearLayout c = card("More");
         line(c, "Memory, Brief, Day, Checks, Approvals, Build, Gestures, Car, Energy, Security, Prayer and Try it — kept here so the bottom home row stays neat.");
-        String[] rest = {"Memory", "Brief", "Day", "Checks", "Approvals",
+        String[] rest = {"Remote", "Memory", "Brief", "Day", "Checks", "Approvals",
                 "Build", "Gestures", "Car", "Energy", "Security",
                 "Prayer", "Try it", "Themes", "Account"};
         LinearLayout row = new LinearLayout(this);
@@ -1283,6 +1300,7 @@ public class AvanHomeActivity extends Activity {
             case "Gestures": showGestures(); break;
             case "More": showMore(); break;
             case "Settings": showSettings(); break;
+            case "Remote": showRemote(); break;
             case "Input": showInputDevices(); break;
             case "Account": showAccount(); break;
             case "Themes": showThemes(); break;
@@ -1583,10 +1601,13 @@ public class AvanHomeActivity extends Activity {
                     : "Calendar not allowed — Today shows weather only.");
             show("Home");
         } else if (req == REQ_MIC) {
-            if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED)
-                startListening();
-            else
-                fallbackToChips("Microphone permission denied — type or tap a command:");
+            if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) {
+                if (pendingWake) { pendingWake = false; wakeAssistant(true); }
+                else startListening();
+            } else {
+                pendingWake = false;
+                fallbackToChips("Microphone permission denied — allow it in TV Settings > Apps > TV Launcher > Permissions, or tap a command:");
+            }
         }
     }
 
@@ -1787,6 +1808,41 @@ public class AvanHomeActivity extends Activity {
         }));
     }
 
+    /** Phone Remote QR — big, clear, first thing in Settings/More/Jarvis.
+     *  QR carries one-time PIN; after pairing PIN changes, photo useless. */
+    private void showRemote() {
+        LinearLayout c = card("\u25A6 Phone Remote \u2014 QR + PIN");
+        addRemoteQr(c);
+        LinearLayout r = rowOf(c);
+        r.addView(button("New PIN", v -> { ControlServer.PIN = ControlServer.newPinPublic(); show("Remote"); }));
+        r.addView(button("Close", v -> show("Home")));
+    }
+    private void addRemoteQr(LinearLayout c) {
+        line(c, "1. Phone and TV same Wi-Fi.  2. Scan QR with phone camera.  "
+                + "3. It pairs by itself. PC: open http://" + controlAddress()
+                + " and enter PIN below. Never port-forward this.");
+        try {
+            String url = "http://" + controlAddress() + "/?pin=" + ControlServer.PIN;
+            com.google.zxing.common.BitMatrix m = new com.google.zxing.MultiFormatWriter()
+                    .encode(url, com.google.zxing.BarcodeFormat.QR_CODE, 440, 440);
+            android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(
+                    440, 440, android.graphics.Bitmap.Config.ARGB_8888);
+            for (int x = 0; x < 440; x++) for (int y = 0; y < 440; y++)
+                bmp.setPixel(x, y, m.get(x, y) ? android.graphics.Color.BLACK : android.graphics.Color.WHITE);
+            android.widget.ImageView qr = new android.widget.ImageView(this);
+            qr.setImageBitmap(bmp); qr.setBackgroundColor(android.graphics.Color.WHITE);
+            qr.setContentDescription("Phone remote QR code");
+            int q = dp(260);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(q, q);
+            lp.gravity = Gravity.CENTER_HORIZONTAL;
+            qr.setLayoutParams(lp);
+            c.addView(qr);
+        } catch (Exception ignore) {}
+        TextView pin = text("PIN: " + ControlServer.PIN, 34, Color.WHITE);
+        pin.setGravity(Gravity.CENTER); c.addView(pin);
+        TextView addr = text("http://" + controlAddress(), 22, Color.WHITE);
+        addr.setGravity(Gravity.CENTER); c.addView(addr);
+    }
     private void showChecks() {
         LinearLayout c = card("House checks — every 30 minutes");
         line(c, "Doors, leaks and internet, checked every "
@@ -1813,25 +1869,7 @@ public class AvanHomeActivity extends Activity {
                     + " (auto detects English/Hindi/Hinglish per command)");
         });
         langRow.addView(langBtn);
-        line(c, "Easy control: scan this QR with phone camera (same Wi-Fi). "
-                + "It opens the smart remote + all controls and pairs by itself. "
-                + "PC: open http://" + controlAddress() + " and enter PIN "
-                + ControlServer.PIN + ". Never port-forward this.");
-        try {
-            String url = "http://" + controlAddress() + "/?pin=" + ControlServer.PIN;
-            com.google.zxing.common.BitMatrix m = new com.google.zxing.MultiFormatWriter()
-                    .encode(url, com.google.zxing.BarcodeFormat.QR_CODE, 440, 440);
-            android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(
-                    440, 440, android.graphics.Bitmap.Config.ARGB_8888);
-            for (int x = 0; x < 440; x++) for (int y = 0; y < 440; y++)
-                bmp.setPixel(x, y, m.get(x, y) ? android.graphics.Color.BLACK : android.graphics.Color.WHITE);
-            android.widget.ImageView qr = new android.widget.ImageView(this);
-            qr.setImageBitmap(bmp); qr.setBackgroundColor(android.graphics.Color.WHITE);
-            int q = dp(220);
-            qr.setLayoutParams(new LinearLayout.LayoutParams(q, q));
-            c.addView(qr);
-        } catch (Exception ignore) {}
-        line(c, "PIN: " + ControlServer.PIN);
+        addRemoteQr(c);
         LinearLayout r = rowOf(c);
         r.addView(button("Save", v -> {
             assistant.saveChecks(on.isChecked(), doors.isChecked(),
@@ -2092,6 +2130,7 @@ public class AvanHomeActivity extends Activity {
                 + "ghar check karo · lock the door (asks phone first)");
         LinearLayout r0 = rowOf(c);
         r0.addView(button("Jarvis mic — speak", v -> startListening()));
+        r0.addView(button("\u25A6 Phone Remote QR", v -> show("Remote")));
         EditText typed = field(c, "Type a command", "", false);
         LinearLayout r1 = rowOf(c);
         r1.addView(button("Run command", v -> {
@@ -2283,6 +2322,9 @@ public class AvanHomeActivity extends Activity {
 
     private void showSettings() {
         LinearLayout c = card("Settings");
+        LinearLayout qrRow = rowOf(c);
+        qrRow.addView(button("\u25A6 Phone Remote \u2014 QR + PIN", v -> show("Remote")));
+        line(c, "Scan QR with phone camera (same Wi-Fi) to control this TV.");
         LinearLayout tr = rowOf(c);
         tr.addView(button("\u25CF Theme: " + theme.name + " — change", v -> show("Themes")));
         tr.addView(button("Account", v -> show("Account")));
@@ -2304,7 +2346,7 @@ public class AvanHomeActivity extends Activity {
         h2.setChecked(store.home2()); c.addView(h2);
         CheckBox sample = new CheckBox(this); sample.setText("Sample-data mode");
         sample.setTextColor(Color.WHITE); sample.setChecked(store.sampleData()); c.addView(sample);
-        EditText server = field(c, "Home server URL (blank = sample only)", store.serverUrl(), false);
+        EditText server = field(c, "Home server URL https:// only (blank = sample)", store.serverUrl(), false);
         EditText key = field(c, "Revocable TV key (never a Home Assistant token)", store.tvKey(), true);
         EditText pin = field(c, store.hasPin() ? "New guest/household PIN (blank = keep)" : "Set guest/household PIN", "", true);
         pin.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
@@ -2423,6 +2465,7 @@ public class AvanHomeActivity extends Activity {
     // command chips (fallback, never a dead end).
 
     private void startListening() {
+        if (listening) return; // never stack recognizer sessions
         if (Build.VERSION.SDK_INT >= 23
                 && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                         != PackageManager.PERMISSION_GRANTED) {
@@ -2465,6 +2508,21 @@ public class AvanHomeActivity extends Activity {
                             return;
                         }
                         greetingListen = false;
+                        if ((error == SpeechRecognizer.ERROR_NO_MATCH
+                                || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                                || error == SpeechRecognizer.ERROR_CLIENT
+                                || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+                                || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT)
+                                && assistantAwake && voiceRetries < 1) {
+                            voiceRetries++;
+                            status("Didn't hear that — listening again, speak now…");
+                            speak("Say again?");
+                            handler.postDelayed(() -> {
+                                if (assistantAwake) startListening();
+                            }, 1100);
+                            return;
+                        }
+                        voiceRetries = 0;
                         if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS)
                             fallbackToChips("Microphone permission denied — type or tap a command:");
                         else if (error == SpeechRecognizer.ERROR_NO_MATCH
@@ -2493,6 +2551,7 @@ public class AvanHomeActivity extends Activity {
                             return;
                         }
                         greetingListen = false;
+                        voiceRetries = 0;
                         status("Heard: \"" + said + "\"");
                         handleCommand(said, "voice");
                     }
@@ -2522,8 +2581,25 @@ public class AvanHomeActivity extends Activity {
             intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
             intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
             intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Say: open YouTube");
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "en-IN");
+            intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1500L);
+            intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L);
+            intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L);
+            if (tts != null) tts.stop(); // mic must not hear Jarvis itself
+            listening = true;
+            listenStartedAt = SystemClock.uptimeMillis();
+            status("Listening… speak now");
+            // cancel() is async: starting instantly = ERROR_CLIENT/busy
+            // on many TVs (the old "not hearing" bug). Short settle delay.
             recognizer.cancel();
-            recognizer.startListening(intent);
+            handler.postDelayed(() -> {
+                if (!listening) return;
+                try { recognizer.startListening(intent); }
+                catch (Exception e) {
+                    listening = false;
+                    fallbackToChips("Voice could not start — type or tap a command:");
+                }
+            }, 300);
         } catch (Exception e) {
             stopListeningUi();
             fallbackToChips("Voice could not start — type or tap a command:");
@@ -2573,14 +2649,48 @@ public class AvanHomeActivity extends Activity {
      *  "Jarvis" wake word, orb tap, website Wake button). */
     void wakeAssistant(boolean ask) {
         if (guest) { status("Assistant is off in guest mode."); return; }
-        assistantAwake = true; wakeListen = false;
+        // Permission FIRST: asking after the spoken prompt meant the
+        // dialog ate the listening window (hold-OK "did nothing").
+        if (ask && Build.VERSION.SDK_INT >= 23
+                && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                        != PackageManager.PERMISSION_GRANTED) {
+            pendingWake = true;
+            status("Jarvis needs microphone permission — tap Allow, then speak.");
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+            return;
+        }
+        assistantAwake = true; wakeListen = false; voiceRetries = 0;
         if (orb != null) orb.setSleeping(false);
         if (ask) {
             greetingListen = true;
             status("Jarvis: What can I do for you?");
-            speak("Hello. What can I do for you?");
-            // Listen after the question; no reply -> sleep (onError).
-            handler.postDelayed(() -> { if (assistantAwake) startListening(); }, 2300); // after TTS question ends
+            if (ttsReady && tts != null) {
+                // Listen when the question FINISHES speaking (old fixed
+                // 2.3s timer started the mic while TTS still talked, so
+                // Jarvis heard itself / missed MAYUR). Fallback timer
+                // covers TVs whose TTS never calls back.
+                final boolean[] started = {false};
+                Runnable begin = () -> {
+                    if (!started[0] && assistantAwake) {
+                        started[0] = true; startListening();
+                    }
+                };
+                tts.setOnUtteranceProgressListener(
+                        new android.speech.tts.UtteranceProgressListener() {
+                    @Override public void onStart(String id) {}
+                    @Override public void onDone(String id) {
+                        if ("jarvis-ask".equals(id)) handler.post(begin);
+                    }
+                    @Override public void onError(String id) {
+                        if ("jarvis-ask".equals(id)) handler.post(begin);
+                    }
+                });
+                tts.speak("What can I do for you?",
+                        TextToSpeech.QUEUE_FLUSH, null, "jarvis-ask");
+                handler.postDelayed(begin, 4000);
+            } else {
+                startListening();
+            }
         }
     }
 
@@ -3069,6 +3179,10 @@ public class AvanHomeActivity extends Activity {
      */
     private void runHouseCheck(boolean manual) {
         String base = store.serverUrl();
+        if (!base.isEmpty() && !base.startsWith("https://")) {
+            if (manual) reply("Home server must use https:// for security.");
+            return;
+        }
         if (base.isEmpty()) {
             assistant.recordCheck("");
             if (manual) reply("House check (sample): doors, leaks and "
@@ -3120,6 +3234,7 @@ public class AvanHomeActivity extends Activity {
      *  minute alongside the checks. No server = control website only. */
     private void pollSideNote() {
         String base = store.serverUrl();
+        if (!base.startsWith("https://")) return; // HTTPS only (v1.2)
         if (base.isEmpty()) return;
         new Thread(() -> {
             try {
@@ -3482,6 +3597,7 @@ public class AvanHomeActivity extends Activity {
      *  and decides what is allowed; the TV itself holds no house secrets. */
     private void serverPost(String path, String json) {
         String base = store.serverUrl();
+        if (!base.startsWith("https://")) return; // HTTPS only (v1.2)
         if (base.isEmpty()) return;
         new Thread(() -> {
             try {

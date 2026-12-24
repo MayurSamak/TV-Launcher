@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No cleartext HTTP from the app. Weather/home-server calls are HTTPS.
+     The phone control page is an inbound LAN server (TV serves it), which
+     is not outbound cleartext; it is PIN-paired, see ControlServer. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors><certificates src="system" /></trust-anchors>
+    </base-config>
+</network-security-config>
