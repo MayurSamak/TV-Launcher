@@ -204,6 +204,7 @@ public class AvanHomeActivity extends Activity {
     private final java.util.concurrent.ExecutorService thumbExec =
             java.util.concurrent.Executors.newSingleThreadExecutor();
     private final java.util.List<View> chipButtons = new ArrayList<>();
+    private final java.util.List<View> homeExtraButtons = new ArrayList<>(); // Today/HomeNow buttons, D-pad reachable (v2.0)
     private final java.util.Map<Button, DockIconDrawable> optionIcons = new java.util.WeakHashMap<>();
     private java.util.Map<String,String> appCache; // label->package, built once
     private void computeUiScale() {
@@ -255,17 +256,43 @@ public class AvanHomeActivity extends Activity {
         g.setStroke(Math.max(1, dp(1)), 0x33FFFFFF);
         return g;
     }
+    /** GLOSSY GLASS section options (v2.0, MAYUR reference photo:
+     *  Inputs dropdown). ONLY options inside sections — home
+     *  screen, layout and section panel unchanged. Dark grey
+     *  translucent glass, top shine band, subtle light border,
+     *  white text/icons. Focused = white glossy row, black
+     *  text/icon, theme-colour edge only, like HDMI 1 in photo. */
+    private Drawable glossyGlass(int r, int top, int bottom) {
+        GradientDrawable base = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{top, bottom});
+        base.setCornerRadius(dp(r));
+        base.setStroke(Math.max(1, dp(1)), 0x59FFFFFF);
+        GradientDrawable sheen = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x33FFFFFF, 0x0DFFFFFF, 0x00000000, 0x14000000});
+        sheen.setCornerRadius(dp(r));
+        return new android.graphics.drawable.LayerDrawable(
+                new Drawable[]{base, sheen});
+    }
+    private Drawable whiteGlossyFocus(int r, int edge) {
+        GradientDrawable base = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xFFFFFFFF, 0xFFE9EBF0});
+        base.setCornerRadius(dp(r));
+        base.setStroke(dp(2), edge); // theme colour edge only
+        GradientDrawable sheen = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x66FFFFFF, 0x00FFFFFF});
+        sheen.setCornerRadius(dp(r));
+        return new android.graphics.drawable.LayerDrawable(
+                new Drawable[]{base, sheen});
+    }
     private Drawable sectionCardBg() {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(0xFF1E2129); g.setCornerRadius(dp(20));
-        g.setStroke(Math.max(1, dp(1)), 0x1FFFFFFF);
-        return g;
+        return glossyGlass(20, 0xD93A3D44, 0xD924262B);
     }
     private Drawable sectionBtnBg() {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(0xFF262A33); g.setCornerRadius(dp(16));
-        g.setStroke(Math.max(1, dp(1)), 0x14FFFFFF);
-        return g;
+        return glossyGlass(16, 0xCC43464E, 0xCC2B2D33);
     }
     /** v1.8 clicked/focused option: CORRECT shape (same corner
      *  radius as the unfocused option, so no shape jump) filled
@@ -281,7 +308,8 @@ public class AvanHomeActivity extends Activity {
     private Drawable focusBg(Drawable normal, int r) {
         StateListDrawable s = new StateListDrawable();
         s.addState(new int[]{android.R.attr.state_focused},
-                themeGradientBg(r, 3));
+                onHome() ? themeGradientBg(r, 3)
+                        : whiteGlossyFocus(r, theme.accent));
         s.addState(new int[]{}, normal);
         return s;
     }
@@ -302,9 +330,20 @@ public class AvanHomeActivity extends Activity {
         return layers;
     }
     private Drawable focusRingBg(Drawable normal, int r, int innerColor) {
+        // Section field: white glossy ring edge, dark inner (text readable)
+        GradientDrawable outer = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xFFFFFFFF, 0xFFE9EBF0});
+        outer.setCornerRadius(dp(r));
+        GradientDrawable inner = new GradientDrawable();
+        inner.setColor(innerColor);
+        inner.setCornerRadius(dp(Math.max(4, r - 3)));
+        android.graphics.drawable.LayerDrawable ring =
+                new android.graphics.drawable.LayerDrawable(
+                        new Drawable[]{outer, inner});
+        ring.setLayerInset(1, dp(3), dp(3), dp(3), dp(3));
         StateListDrawable s = new StateListDrawable();
-        s.addState(new int[]{android.R.attr.state_focused},
-                gradientRingBg(r, innerColor));
+        s.addState(new int[]{android.R.attr.state_focused}, ring);
         s.addState(new int[]{}, normal);
         return s;
     }
@@ -343,16 +382,18 @@ public class AvanHomeActivity extends Activity {
         b.setBackground(focusBg(onHome() ? glass(22) : sectionBtnBg(), btnRad));
         b.setPadding(dp(16), dp(8), dp(16), dp(8));
         b.setFocusable(true);
+        final boolean sectionBtn = !onHome();
         b.setOnFocusChangeListener((v, f) -> {
             Button bb = (Button) v;
             Object tag = bb.getTag();
             int normalInk = tag instanceof Integer ? (Integer) tag : ink();
-            bb.setTextColor(f ? onAccentText() : normalInk);
+            int focusInk = sectionBtn ? 0xFF111318 : onAccentText();
+            bb.setTextColor(f ? focusInk : normalInk);
             DockIconDrawable ic = optionIcons.get(bb);
-            if (ic != null) ic.setColor(f ? onAccentText() : normalInk);
+            if (ic != null) ic.setColor(f ? focusInk : normalInk);
             bb.setTypeface(Typeface.create("sans-serif",
                     f ? Typeface.BOLD : Typeface.NORMAL));
-            if (f) v.bringToFront();
+            v.setTranslationZ(f ? dp(4) : 0f); // v2.0: NEVER bringToFront in a LinearLayout row — it reorders children, focused option slides to row end
             v.animate().scaleX(f ? 1.03f : 1f).scaleY(f ? 1.03f : 1f).setDuration(100).start();
         });
         b.setOnClickListener(click);
@@ -389,7 +430,7 @@ public class AvanHomeActivity extends Activity {
         b.setContentDescription(desc);
         b.setOnFocusChangeListener((v, f) -> {
             v.invalidate();
-            if (f) v.bringToFront();
+            v.setTranslationZ(f ? dp(4) : 0f); // v2.0: no bringToFront (would drop icon below its label)
             v.animate().scaleX(f ? 1.06f : 1f).scaleY(f ? 1.06f : 1f).setDuration(140).start();
         });
         b.setOnClickListener(click);
@@ -930,12 +971,7 @@ public class AvanHomeActivity extends Activity {
     }
     /** Explicit D-pad wiring: every row knows up/down/left/right. */
     private void wireFocus() {
-        java.util.List<java.util.List<View>> rows = new ArrayList<>();
-        rows.add(new ArrayList<>(utilityButtons));
-        if (orb != null) rows.add(java.util.Collections.singletonList((View) orb));
-        if (!chipButtons.isEmpty()) rows.add(new ArrayList<>(chipButtons));
-        if (!appTiles.isEmpty()) rows.add(new ArrayList<>(appTiles));
-        rows.add(new ArrayList<View>(navButtons));
+        java.util.List<java.util.List<View>> rows = homeRows();
         for (java.util.List<View> row : rows)
             for (View v : row) if (v.getId() == View.NO_ID) v.setId(View.generateViewId());
         for (int r = 0; r < rows.size(); r++) {
@@ -1024,14 +1060,33 @@ public class AvanHomeActivity extends Activity {
                 if (horiz) {
                     int ni = right ? Math.min(navButtons.size() - 1, di + 1)
                             : Math.max(0, di - 1);
-                    navButtons.get(ni).requestFocus();
+                    focusView(navButtons.get(ni));
                     return true;
                 }
                 if (down) return true; // dock is the bottom row: stay
                 // UP from dock: into the section, or Home rows above.
                 if (!onHome()) {
-                    View first = firstFocusable(panel);
-                    if (first != null) { first.requestFocus(); return true; }
+                    // Up from dock enters the LAST section row,
+                    // nearest column to this dock tab (v2.0) —
+                    // not a jump to the first option at the top.
+                    java.util.List<java.util.List<View>> rows = panelRows();
+                    if (!rows.isEmpty()) {
+                        java.util.List<View> last = rows.get(rows.size() - 1);
+                        int col = Math.min(di, last.size() - 1);
+                        if (f.getWidth() > 0 && last.get(0).getWidth() > 0) {
+                            int[] fp = new int[2]; f.getLocationOnScreen(fp);
+                            float fx = fp[0] + f.getWidth() / 2f;
+                            float best = Float.MAX_VALUE;
+                            for (int i = 0; i < last.size(); i++) {
+                                int[] vp = new int[2];
+                                last.get(i).getLocationOnScreen(vp);
+                                float d = Math.abs(vp[0]
+                                        + last.get(i).getWidth() / 2f - fx);
+                                if (d < best) { best = d; col = i; }
+                            }
+                        }
+                        focusView(last.get(col));
+                    }
                     return true;
                 }
                 return moveFocusRow(false);
@@ -1044,21 +1099,20 @@ public class AvanHomeActivity extends Activity {
                         int i = row.indexOf(f);
                         int ni = right ? Math.min(row.size() - 1, i + 1)
                                 : Math.max(0, i - 1);
-                        row.get(ni).requestFocus();
+                        focusView(row.get(ni));
                         return true;
                     }
                     return moveFocusRow(true); // nothing focused: land on dock
                 }
                 return moveFocusRow(down);
             }
-            // Inside a section panel: geometric nearest neighbour,
+            // Inside a section panel: deterministic row navigation (v2.0),
             // never focusSearch into the hidden home screen / dock.
             if (moveInPanel(f, code)) return true;
             if (down) { // bottom of section -> dock tab for this screen
                 int sel = Math.max(0, navNames.indexOf(screen));
                 if (!navButtons.isEmpty())
-                    navButtons.get(Math.min(sel, navButtons.size() - 1))
-                            .requestFocus();
+                    focusView(navButtons.get(Math.min(sel, navButtons.size() - 1)));
                 return true;
             }
             return true; // top/side edge of section: stay, no jump back
@@ -1073,6 +1127,7 @@ public class AvanHomeActivity extends Activity {
         if (!utilityButtons.isEmpty()) rows.add(new ArrayList<>(utilityButtons));
         if (orb != null) rows.add(java.util.Collections.singletonList((View) orb));
         if (!chipButtons.isEmpty()) rows.add(new ArrayList<>(chipButtons));
+        if (!homeExtraButtons.isEmpty()) rows.add(new ArrayList<>(homeExtraButtons));
         if (!appTiles.isEmpty()) rows.add(new ArrayList<>(appTiles));
         rows.add(new ArrayList<View>(navButtons));
         return rows;
@@ -1082,6 +1137,22 @@ public class AvanHomeActivity extends Activity {
         for (java.util.List<View> row : homeRows())
             if (row.contains(f)) return row;
         return null;
+    }
+    /** Focus + scroll-follows-focus (v2.0). Our dispatchKeyEvent
+     *  intercepts D-pad before ScrollView/HorizontalScrollView can
+     *  arrow-scroll, so plain requestFocus() left focus below the
+     *  fold / off the side, hidden behind the dock or panel edge.
+     *  requestRectangleOnScreen makes every scroll parent reveal
+     *  the focused option with a margin. */
+    private void focusView(View v) {
+        if (v == null) return;
+        v.requestFocus();
+        v.post(() -> {
+            if (!v.isFocused() || !v.isAttachedToWindow()) return;
+            int pad = dp(18);
+            v.requestRectangleOnScreen(new android.graphics.Rect(
+                    -pad, -pad, v.getWidth() + pad, v.getHeight() + pad), false);
+        });
     }
     /** Explicit Home row navigation so UP/DOWN never gets lost. */
     private boolean moveFocusRow(boolean down) {
@@ -1095,7 +1166,7 @@ public class AvanHomeActivity extends Activity {
         if (cur < 0) { // nothing focused yet: land on Home tab / orb
             java.util.List<View> nav = rows.get(rows.size() - 1);
             View target = down && !nav.isEmpty() ? nav.get(0) : orb;
-            if (target != null) target.requestFocus();
+            if (target != null) focusView(target);
             return true;
         }
         int next = down ? cur + 1 : cur - 1;
@@ -1113,7 +1184,7 @@ public class AvanHomeActivity extends Activity {
             if (rows.get(cur).size() > 1 && row.size() > 1)
                 col = Math.round(idx * (row.size() - 1f) / (rows.get(cur).size() - 1f));
         }
-        row.get(col).requestFocus();
+        focusView(row.get(col));
         return true;
     }
     /** All visible focusable options inside the section panel. */
@@ -1126,38 +1197,94 @@ public class AvanHomeActivity extends Activity {
                 collectFocusable(g.getChildAt(i), out);
         }
     }
-    /** Section D-pad: nearest option in the pressed direction by
-     *  on-screen centre. Returns false only at the panel edge. */
+    /** Panel focus rows (v2.0): every horizontal LinearLayout in
+     *  the section is ONE row in visual order (AddApp/Apps/theme/
+     *  wallpaper 4-5 per row, More scroll row, button rows);
+     *  fields/checkboxes are their own row. Deterministic — the
+     *  old geometric nearest-centre search skipped options when
+     *  rows were partly below the fold and focus slid behind. */
+    private void collectPanelRows(View v, java.util.List<java.util.List<View>> rows) {
+        if (v == null || v.getVisibility() != View.VISIBLE) return;
+        if (v.isFocusable() && v.isEnabled()) {
+            rows.add(java.util.Collections.singletonList(v));
+            return;
+        }
+        if (v instanceof LinearLayout
+                && ((LinearLayout) v).getOrientation() == LinearLayout.HORIZONTAL) {
+            java.util.List<View> row = new ArrayList<>();
+            collectFocusable(v, row);
+            if (!row.isEmpty()) { rows.add(row); return; }
+        }
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++)
+                collectPanelRows(g.getChildAt(i), rows);
+        }
+    }
+    private java.util.List<java.util.List<View>> panelRows() {
+        java.util.List<java.util.List<View>> rows = new ArrayList<>();
+        collectPanelRows(panel, rows);
+        return rows;
+    }
+    /** Section D-pad (v2.0): Left/Right step through EVERY option
+     *  in row order — Right on the 4th card goes to the 1st card
+     *  of the next row, Left on the 1st goes back to the 4th of
+     *  the row above — so no option in a 4-option row is skipped.
+     *  Up/Down go to the nearest column in the row above/below.
+     *  Returns false ONLY on Down at the last row (dock tab). */
     private boolean moveInPanel(View f, int code) {
-        java.util.List<View> opts = new ArrayList<>();
-        collectFocusable(panel, opts);
-        if (opts.isEmpty()) return false;
-        if (f == null || !opts.contains(f)) {
-            opts.get(0).requestFocus();
+        java.util.List<java.util.List<View>> rows = panelRows();
+        if (rows.isEmpty()) return false;
+        int cur = -1, idx = 0;
+        for (int i = 0; i < rows.size(); i++) {
+            int j = rows.get(i).indexOf(f);
+            if (j >= 0) { cur = i; idx = j; break; }
+        }
+        if (cur < 0) { // focus lost/hidden: land on first real option
+            View first = firstFocusable(panel);
+            focusView(first != null ? first : rows.get(0).get(0));
             return true;
         }
-        int[] fp = new int[2]; f.getLocationOnScreen(fp);
-        float fx = fp[0] + f.getWidth() / 2f, fy = fp[1] + f.getHeight() / 2f;
-        View best = null; float bestScore = Float.MAX_VALUE;
-        for (View v : opts) {
-            if (v == f || v.getWidth() == 0 || v.getHeight() == 0) continue;
-            int[] vp = new int[2]; v.getLocationOnScreen(vp);
-            float dx = vp[0] + v.getWidth() / 2f - fx;
-            float dy = vp[1] + v.getHeight() / 2f - fy;
-            boolean ok; float score;
-            if (code == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                ok = dx > 4 && Math.abs(dy) < f.getHeight(); score = dx + Math.abs(dy) * 3;
-            } else if (code == KeyEvent.KEYCODE_DPAD_LEFT) {
-                ok = dx < -4 && Math.abs(dy) < f.getHeight(); score = -dx + Math.abs(dy) * 3;
-            } else if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
-                ok = dy > 4; score = dy + Math.abs(dx) * 2;
-            } else {
-                ok = dy < -4; score = -dy + Math.abs(dx) * 2;
-            }
-            if (ok && score < bestScore) { bestScore = score; best = v; }
+        java.util.List<View> row = rows.get(cur);
+        if (code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+            if (idx < row.size() - 1) focusView(row.get(idx + 1));
+            else if (cur < rows.size() - 1) focusView(rows.get(cur + 1).get(0));
+            return true; // last option overall: stay
         }
-        if (best == null) return false;
-        best.requestFocus();
+        if (code == KeyEvent.KEYCODE_DPAD_LEFT) {
+            if (idx > 0) focusView(row.get(idx - 1));
+            else if (cur > 0) {
+                java.util.List<View> up = rows.get(cur - 1);
+                focusView(up.get(up.size() - 1));
+            }
+            return true; // first option overall: stay
+        }
+        boolean down = code == KeyEvent.KEYCODE_DPAD_DOWN;
+        int next = down ? cur + 1 : cur - 1;
+        if (next < 0) return true; // top row: stay, no jump to dock/home
+        if (next >= rows.size()) return false; // bottom: caller -> dock tab
+        java.util.List<View> target = rows.get(next);
+        // Down from the popup X returns to the first option.
+        if (down && f.getContentDescription() != null
+                && "Close".equals(f.getContentDescription().toString())) {
+            focusView(target.get(0));
+            return true;
+        }
+        // Nearest column by centre X (exact column in equal grids);
+        // fall back to same index before first layout.
+        int col = Math.min(idx, target.size() - 1);
+        if (f.getWidth() > 0 && target.get(0).getWidth() > 0) {
+            int[] fp = new int[2]; f.getLocationOnScreen(fp);
+            float fx = fp[0] + f.getWidth() / 2f;
+            float best = Float.MAX_VALUE;
+            for (int i = 0; i < target.size(); i++) {
+                View v = target.get(i);
+                int[] vp = new int[2]; v.getLocationOnScreen(vp);
+                float d = Math.abs(vp[0] + v.getWidth() / 2f - fx);
+                if (d < best) { best = d; col = i; }
+            }
+        }
+        focusView(target.get(col));
         return true;
     }
 
@@ -1279,7 +1406,7 @@ public class AvanHomeActivity extends Activity {
         // the current screen tab (Home only on first start).
         int selTab = Math.max(0, navNames.indexOf(screen));
         if (!navButtons.isEmpty())
-            navButtons.get(Math.min(selTab, navButtons.size() - 1)).requestFocus();
+            focusView(navButtons.get(Math.min(selTab, navButtons.size() - 1)));
         buildAppsDock();
     }
 
@@ -1346,7 +1473,7 @@ public class AvanHomeActivity extends Activity {
     }
     private View.OnFocusChangeListener whiteLightFocus() {
         return (v, f) -> {
-            if (f) v.bringToFront();
+            v.setTranslationZ(f ? dp(4) : 0f); // v2.0: no bringToFront (reorders app row)
             v.setElevation(f ? dp(12) : 0f);
             v.animate().scaleX(f ? 1.05f : 1f).scaleY(f ? 1.05f : 1f)
                     .setDuration(140).start();
@@ -1512,10 +1639,8 @@ public class AvanHomeActivity extends Activity {
         cardV.setOrientation(LinearLayout.VERTICAL);
         cardV.setGravity(Gravity.CENTER);
         cardV.setPadding(dp(12), dp(16), dp(12), dp(12));
-        GradientDrawable normal = new GradientDrawable();
-        normal.setColor(0xFF23262E); normal.setCornerRadius(dp(20));
-        normal.setStroke(Math.max(1, dp(1)), 0x14FFFFFF);
-        Drawable focused = gradientRingBg(20, 0xFF23262E); // v1.8 theme gradient ring, exact card shape
+        Drawable normal = glossyGlass(20, 0xD93A3D44, 0xD924262B);
+        Drawable focused = whiteGlossyFocus(20, theme.accent); // white row like reference
         StateListDrawable sd = new StateListDrawable();
         sd.addState(new int[]{android.R.attr.state_focused}, focused);
         sd.addState(new int[]{}, normal);
@@ -1532,7 +1657,8 @@ public class AvanHomeActivity extends Activity {
         n.setPadding(0, dp(10), 0, 0);
         cardV.addView(n, new LinearLayout.LayoutParams(-1, -2));
         cardV.setOnFocusChangeListener((v, f) -> {
-            if (f) v.bringToFront();
+            n.setTextColor(f ? 0xFF111318 : Color.WHITE);
+            v.setTranslationZ(f ? dp(4) : 0f); // v2.0: no bringToFront (focused card slid to end of its 4-card row)
             v.animate().scaleX(f ? 1.03f : 1f).scaleY(f ? 1.03f : 1f)
                     .setDuration(120).start();
         });
@@ -1595,6 +1721,16 @@ public class AvanHomeActivity extends Activity {
                 && !s.equals("News") && !s.equals("Guest")
                 && !s.equals("Input") && !s.equals("Account")
                 && !s.equals("Wallpaper") && !s.equals("Display")) s = "Guest";
+        // v2.0 same-screen rebuild (AddApp pin/unpin, wallpaper
+        // select, Lights toggle, theme apply, delete...): remember
+        // WHICH option was focused so focus returns to that same
+        // option, not the first one. Index in panel order.
+        final int restoreIdx;
+        if (s.equals(screen) && !s.equals("Home")) {
+            java.util.List<View> before = new ArrayList<>();
+            collectFocusable(panel, before);
+            restoreIdx = before.indexOf(getCurrentFocus());
+        } else restoreIdx = -1;
         screen = s;
         final int gen = ++showGen;
         refreshNavSelection(); // Home/Jarvis tab colour = selected theme
@@ -1700,20 +1836,27 @@ public class AvanHomeActivity extends Activity {
             // valid; only a lost focus lands, on the Home tab.
             View f = getCurrentFocus();
             if (f == null || homeRowOf(f) == null) {
-                if (!navButtons.isEmpty()) navButtons.get(0).requestFocus();
+                if (!navButtons.isEmpty()) focusView(navButtons.get(0));
             }
         } else {
             // Land focus inside the opened section, never lost.
             // Generation guard: a stale post from an earlier screen
             // must never pull focus back (Home/Jarvis bounce, v1.7).
+            if (restoreIdx < 0) scrollPanel.scrollTo(0, 0); // new section starts at top, first options visible
             scrollPanel.post(() -> {
                 if (gen != showGen) return;
-                View first = firstFocusable(panel);
-                if (first != null) first.requestFocus();
+                View first = null;
+                if (restoreIdx >= 0) {
+                    java.util.List<View> opts = new ArrayList<>();
+                    collectFocusable(panel, opts);
+                    if (!opts.isEmpty())
+                        first = opts.get(Math.min(restoreIdx, opts.size() - 1));
+                }
+                if (first == null) first = firstFocusable(panel);
+                if (first != null) focusView(first);
                 else if (!navButtons.isEmpty()) {
                     int sel = Math.max(0, navNames.indexOf(screen));
-                    navButtons.get(Math.min(sel, navButtons.size() - 1))
-                            .requestFocus();
+                    focusView(navButtons.get(Math.min(sel, navButtons.size() - 1)));
                 }
             });
         }
@@ -1734,6 +1877,7 @@ public class AvanHomeActivity extends Activity {
     }
 
     private void showHome() {
+        homeExtraButtons.clear();
         // Rebuild side panels (keep title child only; no underlines).
         while (todayPanel.getChildCount() > 1) todayPanel.removeViewAt(1);
         while (homeNowPanel.getChildCount() > 1) homeNowPanel.removeViewAt(1);
@@ -1756,6 +1900,7 @@ public class AvanHomeActivity extends Activity {
                 LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, dp(42));
                 alp.setMargins(0, dp(4), 0, dp(2)); allow.setLayoutParams(alp);
                 todayPanel.addView(allow);
+                homeExtraButtons.add(allow); // D-pad reachable (v2.0)
             } else if (events.isEmpty()) {
                 infoRow(todayPanel, "CAL", "Calendar", "No events today", true);
             } else {
@@ -1809,6 +1954,7 @@ public class AvanHomeActivity extends Activity {
             LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, dp(48));
             dlp.setMargins(0, dp(5), 0, dp(3)); def.setLayoutParams(dlp);
             homeNowPanel.addView(def);
+            homeExtraButtons.add(def); // D-pad reachable (v2.0)
             infoRow(homeNowPanel, "⌂ ", store.serverUrl().isEmpty()
                             ? "Lights / car / energy" : "House server connected",
                     store.serverUrl().isEmpty()
@@ -2154,8 +2300,7 @@ public class AvanHomeActivity extends Activity {
         r.addView(button("Speak brief", v -> speak(briefText())));
         r.addView(button("My day", v -> show("Day")));
         CheckBox on = new CheckBox(this);
-        on.setText("Show morning brief automatically");
-        on.setTextColor(Color.WHITE); on.setChecked(assistant.briefEnabled());
+        on.setText("Show morning brief automatically"); styleCheck(on); on.setChecked(assistant.briefEnabled());
         c.addView(on);
         EditText time = field(c, "Brief time (HH:mm)", assistant.briefTime(), false);
         LinearLayout r2 = rowOf(c);
@@ -2284,9 +2429,17 @@ public class AvanHomeActivity extends Activity {
                 + "and only speaks up when the server reports a problem.");
     }
 
+    private void styleCheck(CheckBox b) {
+        b.setTextColor(Color.WHITE);
+        b.setBackground(focusBg(glossyGlass(14, 0xB843464E, 0xB82B2D33), 14));
+        b.setPadding(dp(12), dp(8), dp(16), dp(8));
+        b.setOnFocusChangeListener((v, f) ->
+                ((CheckBox) v).setTextColor(f ? 0xFF111318 : Color.WHITE));
+    }
     private CheckBox check(LinearLayout c, String label, boolean value) {
         CheckBox b = new CheckBox(this);
-        b.setText(label); b.setTextColor(Color.WHITE); b.setChecked(value);
+        b.setText(label); b.setChecked(value);
+        styleCheck(b);
         c.addView(b);
         return b;
     }
@@ -2454,7 +2607,7 @@ public class AvanHomeActivity extends Activity {
                 GradientDrawable y = new GradientDrawable();
                 y.setColor(0x66FFC93D); y.setCornerRadius(dp(16));
                 y.setStroke(dp(2), 0xFFFFC93D);
-                GradientDrawable yf = themeGradientBg(20, 3); // v1.8 theme gradient, tile shape
+                Drawable yf = whiteGlossyFocus(20, theme.accent); // white focused row, reference
                 StateListDrawable sd = new StateListDrawable();
                 sd.addState(new int[]{android.R.attr.state_focused}, yf);
                 sd.addState(new int[]{}, y);
@@ -2549,7 +2702,7 @@ public class AvanHomeActivity extends Activity {
         line(c, label);
         EditText e = new EditText(this);
         e.setText(value); e.setTextColor(Color.WHITE); ts(e, 17);
-        e.setBackground(focusRingBg(glass(12), 16, 0xFF14181F)); // gradient ring, text stays readable
+        e.setBackground(focusRingBg(glossyGlass(16, 0xCC43464E, 0xCC2B2D33), 16, 0xFF232529)); // glossy field, white ring focus
         e.setPadding(dp(16), dp(10), dp(16), dp(10));
         if (secret) e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         c.addView(e, new LinearLayout.LayoutParams(-1, -2)); // auto-fit width
@@ -2585,7 +2738,7 @@ public class AvanHomeActivity extends Activity {
                 for (View v : opts) {
                     if (v instanceof Button && ((Button) v).getText() != null
                             && ((Button) v).getText().toString().contains(t.name)) {
-                        v.requestFocus();
+                        focusView(v);
                         break;
                     }
                 }
@@ -2611,7 +2764,11 @@ public class AvanHomeActivity extends Activity {
                     new int[]{t.grade1, t.grade2, t.grade3});
             sw.setCornerRadius(dp(t.radius));
             sw.setStroke(dp(2), t.accent);
-            b.setBackground(focusBg(sw, t.radius));
+            StateListDrawable thSd = new StateListDrawable();
+            thSd.addState(new int[]{android.R.attr.state_focused},
+                    whiteGlossyFocus(t.radius, t.accent));
+            thSd.addState(new int[]{}, sw);
+            b.setBackground(thSd);
             row.addView(b);
         }
         LinearLayout r = rowOf(c);
@@ -2630,10 +2787,10 @@ public class AvanHomeActivity extends Activity {
         optionIcons.put(b, tileIcon);
         b.setCompoundDrawablesWithIntrinsicBounds(null, tileIcon, null, null);
         b.setCompoundDrawablePadding(dp(4));
-        Drawable normal = glass(16); // radius resolves to 20 off-home
+        Drawable normal = glossyGlass(20, 0xCC43464E, 0xCC2B2D33);
         StateListDrawable sd = new StateListDrawable();
         sd.addState(new int[]{android.R.attr.state_focused},
-                themeGradientBg(20, 3));
+                whiteGlossyFocus(20, theme.accent));
         sd.addState(new int[]{}, normal);
         b.setBackground(sd);
         b.setPadding(dp(18), dp(14), dp(18), dp(14));
@@ -2642,9 +2799,9 @@ public class AvanHomeActivity extends Activity {
             Button bb = (Button) v;
             Object tag = bb.getTag();
             int normalInk = tag instanceof Integer ? (Integer) tag : ink();
-            bb.setTextColor(f ? onAccentText() : normalInk);
+            bb.setTextColor(f ? 0xFF111318 : normalInk);
             DockIconDrawable ic = optionIcons.get(bb);
-            if (ic != null) ic.setColor(f ? onAccentText() : normalInk);
+            if (ic != null) ic.setColor(f ? 0xFF111318 : normalInk);
             v.animate().scaleX(f ? 1.04f : 1f).scaleY(f ? 1.04f : 1f).setDuration(100).start();
         });
         b.setOnClickListener(click);
@@ -2685,6 +2842,18 @@ public class AvanHomeActivity extends Activity {
             lab.setGravity(Gravity.BOTTOM | Gravity.START);
             tile.addView(lab, new FrameLayout.LayoutParams(-1, -1));
             tile.setFocusable(true); tile.setClickable(true);
+            StateListDrawable wpSd = new StateListDrawable();
+            GradientDrawable wpOuter = new GradientDrawable();
+            wpOuter.setColor(Color.WHITE); wpOuter.setCornerRadius(dp(14));
+            GradientDrawable wpInner = new GradientDrawable();
+            wpInner.setColor(0x00000000); wpInner.setCornerRadius(dp(11));
+            android.graphics.drawable.LayerDrawable wpRing =
+                    new android.graphics.drawable.LayerDrawable(
+                            new Drawable[]{wpOuter, wpInner});
+            wpRing.setLayerInset(1, dp(3), dp(3), dp(3), dp(3));
+            wpSd.addState(new int[]{android.R.attr.state_focused}, wpRing);
+            wpSd.addState(new int[]{}, new GradientDrawable());
+            tile.setBackground(wpSd);
             tile.setContentDescription("Wallpaper " + num);
             tile.setOnFocusChangeListener((v, f) ->
                     v.animate().scaleX(f ? 1.04f : 1f).scaleY(f ? 1.04f : 1f).setDuration(100).start());
@@ -2789,12 +2958,11 @@ public class AvanHomeActivity extends Activity {
                 + "apps > Home app. Full steps: DEFAULT-LAUNCHER.txt in the zip.");
         EditText n1 = field(c, "Name 1", store.name1(), false);
         EditText n2 = field(c, "Name 2 (optional)", store.name2(), false);
-        CheckBox h1 = new CheckBox(this); h1.setText("Name 1 is home"); h1.setTextColor(Color.WHITE);
+        CheckBox h1 = new CheckBox(this); h1.setText("Name 1 is home"); styleCheck(h1);
         h1.setChecked(store.home1()); c.addView(h1);
-        CheckBox h2 = new CheckBox(this); h2.setText("Name 2 is home"); h2.setTextColor(Color.WHITE);
+        CheckBox h2 = new CheckBox(this); h2.setText("Name 2 is home"); styleCheck(h2);
         h2.setChecked(store.home2()); c.addView(h2);
-        CheckBox sample = new CheckBox(this); sample.setText("Sample-data mode");
-        sample.setTextColor(Color.WHITE); sample.setChecked(store.sampleData()); c.addView(sample);
+        CheckBox sample = new CheckBox(this); sample.setText("Sample-data mode"); styleCheck(sample); sample.setChecked(store.sampleData()); c.addView(sample);
         EditText server = field(c, "Home server URL https:// only (blank = sample)", store.serverUrl(), false);
         EditText key = field(c, "Revocable TV key (never a Home Assistant token)", store.tvKey(), true);
         EditText pin = field(c, store.hasPin() ? "New guest/household PIN (blank = keep)" : "Set guest/household PIN", "", true);
@@ -2824,13 +2992,18 @@ public class AvanHomeActivity extends Activity {
         if (inputs.isEmpty()) {
             line(c, "Sample inputs — this TV did not expose its input list to the launcher.");
             String[] sample = {"HDMI 1", "HDMI 2", "HDMI 3", "HDMI 4", "AV", "USB-C"};
-            LinearLayout tiles = rowOf(c);
-            for (String name : sample)
+            LinearLayout tiles = null;
+            for (int i = 0; i < sample.length; i++) {
+                if (i % 3 == 0) tiles = rowOf(c); // v2.0: 6 in one row overflowed the popup, last tiles clipped/unreachable
+                String name = sample[i];
                 tiles.addView(tileButton("\u21C4\n" + name, v -> switchInput(null, name)));
+            }
         } else {
             line(c, "Inputs reported by this TV:");
-            LinearLayout tiles = rowOf(c);
-            for (TvInputInfo info : inputs) {
+            LinearLayout tiles = null;
+            for (int i = 0; i < inputs.size(); i++) {
+                if (i % 3 == 0) tiles = rowOf(c); // v2.0: wrap, never clip behind popup edge
+                TvInputInfo info = inputs.get(i);
                 CharSequence label = info.loadLabel(this);
                 String name = label != null ? label.toString() : info.getId();
                 String id = info.getId();

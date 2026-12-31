@@ -2,7 +2,7 @@
 
 **A production-style Android TV home screen — stunning wallpaper, Jarvis voice assistant, live home panels, and 25 themes including Gradient Pink-Orange and Arc Orange.**
 
-Built by [Mayur Samak](https://github.com/MayurSamak) · Package `com.mytvhome` · Version 1.9
+Built by [Mayur Samak](https://github.com/MayurSamak) · Package `com.mytvhome` · Version 2.0
 
 [![Build APK](https://github.com/MayurSamak/TV-Launcher/actions/workflows/build.yml/badge.svg)](https://github.com/MayurSamak/TV-Launcher/actions/workflows/build.yml)
 [![Latest Release](https://img.shields.io/github/v/release/MayurSamak/TV-Launcher?label=latest%20APK)](https://github.com/MayurSamak/TV-Launcher/releases/latest)
@@ -15,9 +15,9 @@ Built by [Mayur Samak](https://github.com/MayurSamak) · Package `com.mytvhome` 
 
 ---
 
-![Latest build — v1.9](docs/latest.jpg)
+![Latest build — v2.0](docs/latest.jpg)
 
-*Latest build — v1.9 (2026-12-31): Jarvis chips + dock pills no-overlap spacing fix*
+*Latest build — v2.0 (2026-12-31): glossy glass section options (white focused row) + every option reachable, all 4 in a row*
 
 ## Contents
 
@@ -76,7 +76,8 @@ After that, power-on and the Home button open this launcher every time.
 - **Apps — only "+" to start** — no pre-set app row. The row starts with a single separate **+ Add app** tile. Tap it to pick from your installed TV apps; added apps show their **real original icons**, launch the real app, stay in the order you added them, and long-press removes one. App tiles are separate with gaps — no tab/bar behind them.
 - **One combined oval dock** — Home · Jarvis · Lights · Media · Music · Cricket · News · More · Settings in a single oval capsule on the wallpaper, with a clear gap between options so pills never touch or overlap. Big readable labels with full-size drawn vector icons (visible on every TV font).
 - **Icon pack everywhere** — every option has its own proper vector icon: dock, More, Settings, Jarvis suggestion chips, section buttons, Lights/Input tiles and Add-app. No blank/clipped icons and no text-only options where an icon belongs.
-- **Explicit D-pad focus, clearly highlighted** — Left/Right moves in order and stops at the ends (no wrap, no jump back to Home): dock Home → Jarvis → Lights → … → Settings. Inside a section, focus moves to the nearest option in the pressed direction; Down from a section lands on that screen's dock tab, Up from the dock returns into the section, and Back returns Home. The option you are about to click is unmistakable: a **theme-gradient pill in the exact shape of the option** (true oval in the dock, same corner radius in sections/tiles) with a white edge; app cards/tiles get a theme-gradient ring in the exact card shape. Changing theme recolours the highlighted option to that theme — there is never confusion about where you are.
+- **Explicit D-pad focus, clearly highlighted** — Left/Right moves in order and stops at the ends (no wrap, no jump back to Home): dock Home → Jarvis → Lights → … → Settings. Inside a section, Left/Right steps through every option in row order (Right on the 4th card goes to the next row, so all 4 are reachable), Up/Down goes to the nearest column, and the panel scrolls to follow focus; Down from a section lands on that screen's dock tab, Up from the dock returns into the section, and Back returns Home. The option you are about to click is unmistakable: on Home a **theme-gradient pill in the exact shape of the option** (true oval in the dock); inside sections a **white glossy row/card with black text and a theme-colour edge**, like a real TV Inputs dropdown. Changing theme recolours the highlighted option to that theme — there is never confusion about where you are.
+- **Glossy glass section options** — every option inside every section (Wallpaper, Input, Theme, Settings, Add App, More, Lights, Jarvis…) is dark grey glossy glass with a top shine, subtle border and white text/icons; the focused option is a white glossy row with black text/icon and only a theme-colour edge. Home screen and layout unchanged.
 - **Section panel like a real TV menu** — opening any section (Apps, Theme, Wallpaper, Settings, …) shows one solid dark rounded panel only; the home screen is not seen behind it. Options inside are equal dark cards/buttons with a clear gap (16dp in Apps), real app icons and names, so the section reads like a TV Inputs/App-library menu.
 - **No overlap** — Jarvis suggestion chips have a clear 16dp gap and dock pills a clear 10dp gap, with no focus enlargement, so neighbouring options never touch.
 - **Jarvis OFF by default** — no auto-ask, no wake listening at start. Jarvis activates only on **hold-OK (600 ms)**, the remote mic key, the Jarvis tab mic, or the phone/PC control website. On app open it only speaks the greeting: *"Hey, User. Welcome to Launcher!"*
@@ -105,9 +106,17 @@ After that, power-on and the Home button open this launcher every time.
 
 ## Screenshots
 
-![Latest build — v1.9](docs/latest.jpg)
+![Latest build — v2.0](docs/latest.jpg)
 
-**Latest build — v1.9 (2026-12-31)** — Jarvis suggestion chips and dock pills separated with clear gaps (no overlap), gradient-pill highlight, full icon pack.
+**Latest build — v2.0 (2026-12-31)** — Add App glossy glass cards, 4th card focused white; Right moves 1 → 2 → 3 → 4, no sliding behind.
+
+![Input glossy glass](docs/input-glossy.jpg)
+
+**Input (v2.0)** — glossy glass options like a real TV Inputs dropdown; focused HDMI 1 is the white row with black text.
+
+![Theme glossy glass](docs/theme-glossy.jpg)
+
+**Themes (v2.0)** — 4 per row, 4th focused white with its theme edge; theme swatches unchanged.
 
 ![Section panel — Apps](docs/section-apps.jpg)
 
@@ -387,7 +396,7 @@ TV-Launcher/
 │           │   ├── BootReceiver.java        # Power-on home
 │           │   └── wallpaper/WallpaperCarousel.java
 │           └── res/
-├── docs/                            # README screenshots (latest.jpg = v1.9)
+├── docs/                            # README screenshots (latest.jpg = v2.0)
 ├── LICENSE                          # MIT (code only)
 └── README.md
 ```
@@ -416,7 +425,7 @@ TV-Launcher/
 | Input switch does nothing | Some TVs only switch from their own Source button — use that, then press Home. |
 | Weather/calendar empty | Check internet; tap "Allow calendar" once for events. |
 | Control website does not open | Same Wi-Fi as the TV, use the exact `http://<TV-IP>:8771/` from Settings. |
-| Focus looks lost / wrong option highlighted | The highlighted option is the theme-gradient pill/ring with a white edge. Press Back to return Home, then move with the D-pad — focus stops at the ends and never wraps. |
+| Focus looks lost / wrong option highlighted | Inside sections the highlighted option is the white glossy row with black text; on Home it is the theme-gradient pill. v2.0: every option is reachable Left/Right in row order and the panel scrolls to follow focus. Press Back to return Home. |
 | Wallpaper changed after picking a theme | It should not (v1.7+): theme applies in place and keeps the same wallpaper. If it changed, you are on an older APK — install the latest Release. |
 | Icons blank or options overlapping | Fixed in v1.8/v1.9 — install the latest Release APK over the old one. |
 
@@ -506,6 +515,13 @@ GitHub: [@MayurSamak](https://github.com/MayurSamak)
 The **code** in this repository is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for the full text. You may use, copy, modify, merge, publish, distribute, sublicense, and sell copies of the code, as long as the copyright and permission notices are kept. The software is provided "as is", without warranty.
 
 **Not covered by MIT:** the bundled wallpaper images and any movie/series/game/brand artwork or logos. Those belong to their respective owners and are included for personal TV use only. If you fork or redistribute this project publicly, replace the wallpapers and brand artwork with your own.
+
+## v2.0 — 2026-12-31 (glossy glass sections + all options reachable)
+
+- **Glossy glass section options** — only the options inside sections changed (home screen/layout unchanged): dark grey glossy glass with top shine, subtle border, white text/icons in every section (Wallpaper/Input/Theme/Settings/Add App/More/Lights/Jarvis/…). Focused option = white glossy row/card, black text/icon, theme-colour edge only, like the reference Inputs dropdown (HDMI 1).
+- **Add App all-4 fix (root cause)** — focused cards/buttons used `bringToFront()` inside a LinearLayout row, which reorders children: the focused option slid to the end of its row, so a 4-option row could only be clicked on 2. Removed everywhere; focus lift is now translationZ only, order never changes.
+- **Deterministic section navigation** — Left/Right steps through every option in row order (Right on 4th → next row 1st, Left on 1st → row above 4th), Up/Down nearest column, Down from last row → dock tab, Up from dock → last section row. Panel/horizontal rows scroll to follow focus (focus can no longer hide below the fold or off the side). Same-screen rebuilds (pin/unpin app, wallpaper, Lights, theme) return focus to the same option. Input tiles wrap 3 per row (6 in one row clipped behind the popup). Home side-panel buttons (Allow calendar / Set as default) are now D-pad reachable.
+- Layout, home screen, wallpaper behaviour and security design unchanged. Fixed in code + focus-graph tested; on-TV test is the proof.
 
 ## v1.9 — 2026-12-31 (Jarvis overlap fix)
 
