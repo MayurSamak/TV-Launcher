@@ -156,6 +156,7 @@ public class AvanHomeActivity extends Activity {
     private int pinTries;
     private long pinLockUntil;
     private volatile String screen = "Home";
+    private int showGen; // stale focus posts must never yank focus back (v1.7)
     private final Handler handler = new Handler(Looper.getMainLooper());
     private String tempText = "--°C", condText = "Loading weather…";
     private OrbView orb;
@@ -203,6 +204,7 @@ public class AvanHomeActivity extends Activity {
     private final java.util.concurrent.ExecutorService thumbExec =
             java.util.concurrent.Executors.newSingleThreadExecutor();
     private final java.util.List<View> chipButtons = new ArrayList<>();
+    private final java.util.Map<Button, DockIconDrawable> optionIcons = new java.util.WeakHashMap<>();
     private java.util.Map<String,String> appCache; // label->package, built once
     private void computeUiScale() {
         DisplayMetrics dm = getResources().getDisplayMetrics();
@@ -243,15 +245,66 @@ public class AvanHomeActivity extends Activity {
                 : frost ? 0x47FFFFFF : 0x30FFFFFF);
         return body;
     }
-    private Drawable focusBg(Drawable normal, int r) {
+    /** Section panel like MAYUR reference photos (v1.7): solid dark
+     *  rounded panel, home screen not seen behind it. */
+    private Drawable sectionPanelBg() {
+        GradientDrawable g = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFF191B21, 0xFF12141A});
+        g.setCornerRadius(dp(28));
+        g.setStroke(Math.max(1, dp(1)), 0x33FFFFFF);
+        return g;
+    }
+    private Drawable sectionCardBg() {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0xFF1E2129); g.setCornerRadius(dp(20));
+        g.setStroke(Math.max(1, dp(1)), 0x1FFFFFFF);
+        return g;
+    }
+    private Drawable sectionBtnBg() {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0xFF262A33); g.setCornerRadius(dp(16));
+        g.setStroke(Math.max(1, dp(1)), 0x14FFFFFF);
+        return g;
+    }
+    /** v1.8 clicked/focused option: CORRECT shape (same corner
+     *  radius as the unfocused option, so no shape jump) filled
+     *  with the APPLIED THEME gradient + white edge, clearly
+     *  visible on the full home screen and in sections. */
+    private GradientDrawable themeGradientBg(int r, int strokeDp) {
         GradientDrawable f = new GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{onHome() && theme.light ? 0xE6FFFFFF : 0x730C0F16,
-                        onHome() ? withAlpha(theme.accent, 34) : 0x33FFFFFF});
-        f.setCornerRadius(dp(onHome() ? Math.min(r + 6, theme.radius) : r + 6));
-        f.setStroke(dp(1), onHome() ? withAlpha(theme.accent, 190) : 0xCCFFFFFF); // accent ring Home only; neutral white inside
+                GradientDrawable.Orientation.LEFT_RIGHT, themeGrading(255));
+        f.setCornerRadius(dp(r));
+        f.setStroke(dp(strokeDp), Color.WHITE);
+        return f;
+    }
+    private Drawable focusBg(Drawable normal, int r) {
         StateListDrawable s = new StateListDrawable();
-        s.addState(new int[]{android.R.attr.state_focused}, f);
+        s.addState(new int[]{android.R.attr.state_focused},
+                themeGradientBg(r, 3));
+        s.addState(new int[]{}, normal);
+        return s;
+    }
+    /** Gradient RING card (app tiles/cards/fields): applied-theme
+     *  gradient outer shape, dark inner card inset by the ring, so
+     *  the real app icon/text stays readable inside. */
+    private Drawable gradientRingBg(int r, int innerColor) {
+        GradientDrawable outer = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT, themeGrading(255));
+        outer.setCornerRadius(dp(r));
+        GradientDrawable inner = new GradientDrawable();
+        inner.setColor(innerColor);
+        inner.setCornerRadius(dp(Math.max(4, r - 3)));
+        android.graphics.drawable.LayerDrawable layers =
+                new android.graphics.drawable.LayerDrawable(
+                        new Drawable[]{outer, inner});
+        layers.setLayerInset(1, dp(3), dp(3), dp(3), dp(3));
+        return layers;
+    }
+    private Drawable focusRingBg(Drawable normal, int r, int innerColor) {
+        StateListDrawable s = new StateListDrawable();
+        s.addState(new int[]{android.R.attr.state_focused},
+                gradientRingBg(r, innerColor));
         s.addState(new int[]{}, normal);
         return s;
     }
@@ -272,11 +325,36 @@ public class AvanHomeActivity extends Activity {
     private Button button(String label, View.OnClickListener click) {
         Button b = new Button(this);
         b.setText(label); ts(b, 15); b.setTextColor(ink());
-        b.setAllCaps(false); b.setBackground(focusBg(glass(22), 22));
+        b.setTag(ink());
+        b.setAllCaps(false);
+        // v1.8 icon pack: EVERY option gets a proper vector icon
+        // (bottom dock, More, Settings, Jarvis chips, sections) —
+        // no option is text-only where an icon belongs. Icon and
+        // label share the ink, focused = theme gradeInk on the
+        // applied-theme gradient pill.
+        DockIconDrawable optIcon = new DockIconDrawable(label, dp(18), ink());
+        optionIcons.put(b, optIcon);
+        b.setCompoundDrawablesWithIntrinsicBounds(optIcon, null, null, null);
+        b.setCompoundDrawablePadding(dp(7));
+        // Focus radius = normal radius exactly (no shape jump):
+        // home glass(22) resolves to min(26, theme radius, 24),
+        // section button is 16.
+        int btnRad = onHome() ? Math.min(26, Math.min(theme.radius, 24)) : 16;
+        b.setBackground(focusBg(onHome() ? glass(22) : sectionBtnBg(), btnRad));
         b.setPadding(dp(16), dp(8), dp(16), dp(8));
         b.setFocusable(true);
-        b.setOnFocusChangeListener((v, f) ->
-                v.animate().scaleX(f ? 1.03f : 1f).scaleY(f ? 1.03f : 1f).setDuration(100).start());
+        b.setOnFocusChangeListener((v, f) -> {
+            Button bb = (Button) v;
+            Object tag = bb.getTag();
+            int normalInk = tag instanceof Integer ? (Integer) tag : ink();
+            bb.setTextColor(f ? onAccentText() : normalInk);
+            DockIconDrawable ic = optionIcons.get(bb);
+            if (ic != null) ic.setColor(f ? onAccentText() : normalInk);
+            bb.setTypeface(Typeface.create("sans-serif",
+                    f ? Typeface.BOLD : Typeface.NORMAL));
+            if (f) v.bringToFront();
+            v.animate().scaleX(f ? 1.03f : 1f).scaleY(f ? 1.03f : 1f).setDuration(100).start();
+        });
         b.setOnClickListener(click);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.setMargins(dp(4), dp(3), dp(4), dp(3));
@@ -306,6 +384,8 @@ public class AvanHomeActivity extends Activity {
      *  white in every theme — theme is NOT applied at the top. */
     private TopIconView utilityButton(int type, String desc, View.OnClickListener click) {
         TopIconView b = new TopIconView(this, type);
+        b.setThemeGradient(theme.grade1, theme.grade2, theme.grade3,
+                theme.gradeInk); // v1.8 focused disc = theme gradient
         b.setContentDescription(desc);
         b.setOnFocusChangeListener((v, f) -> {
             v.invalidate();
@@ -386,7 +466,7 @@ public class AvanHomeActivity extends Activity {
     private LinearLayout card(String title) {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(glass(14)); // neutral glass, no Jarvis border
+        c.setBackground(sectionCardBg()); // v1.7 solid dark section card like reference photos
         c.setPadding(dp(22), dp(18), dp(22), dp(18));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.setMargins(0, dp(5), 0, dp(5));
@@ -533,7 +613,7 @@ public class AvanHomeActivity extends Activity {
         // edge-to-edge, nothing behind date/Home/time/top icons.
         themeFx = null;
         overlayDim = new View(this);
-        overlayDim.setBackgroundColor(0x59050810); // light dim only: wallpaper still visible behind popup
+        overlayDim.setBackgroundColor(0xF205070B); // v1.7 section open: home screen NOT seen behind panel
         overlayDim.setVisibility(View.GONE);
         root.addView(overlayDim, new FrameLayout.LayoutParams(-1, -1));
 
@@ -635,6 +715,7 @@ public class AvanHomeActivity extends Activity {
         suggestCol = new LinearLayout(this);
         suggestCol.setOrientation(LinearLayout.HORIZONTAL);
         suggestCol.setGravity(Gravity.CENTER);
+        suggestCol.setPadding(dp(4), 0, dp(4), 0);
         suggestCol.setClipChildren(false); suggestCol.setClipToPadding(false);
         centre.addView(suggestCol, new LinearLayout.LayoutParams(-1, -2));
         homeLayout.addView(centre, centreLp);
@@ -921,72 +1002,98 @@ public class AvanHomeActivity extends Activity {
                 if (okLongFired) { okLongFired = false; return true; } // no click after hold
             }
         }
-        // DOCK LEFT/RIGHT (v1.4 fix): explicit move along the bottom
-        // dock on EVERY screen — Android focus search lost it when the
-        // apps row was GONE / panel was a ScrollView, so focus never
-        // reached Cricket/News/etc. OK then opens that screen directly.
+        // DETERMINISTIC D-PAD (v1.7): Android focusSearch jumped
+        // between dock/panel/home rows, so Home -> Jarvis came back
+        // and the selected option was not the focused option. Every
+        // direction is now explicit, clamped (no wrap), and OK
+        // opens exactly the white-focused option.
         if (e.getAction() == KeyEvent.ACTION_DOWN
                 && (code == KeyEvent.KEYCODE_DPAD_LEFT
-                || code == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                || code == KeyEvent.KEYCODE_DPAD_RIGHT
+                || code == KeyEvent.KEYCODE_DPAD_UP
+                || code == KeyEvent.KEYCODE_DPAD_DOWN)) {
             View f = getCurrentFocus();
+            boolean right = code == KeyEvent.KEYCODE_DPAD_RIGHT;
+            boolean down = code == KeyEvent.KEYCODE_DPAD_DOWN;
+            boolean horiz = right || code == KeyEvent.KEYCODE_DPAD_LEFT;
+            // Text fields keep Left/Right for the cursor.
+            if (f instanceof EditText && horiz)
+                return super.dispatchKeyEvent(e);
             int di = navButtons.indexOf(f);
-            if (di >= 0) {
-                int ni = code == KeyEvent.KEYCODE_DPAD_RIGHT
-                        ? Math.min(navButtons.size() - 1, di + 1)
-                        : Math.max(0, di - 1);
-                navButtons.get(ni).requestFocus();
-                return true;
-            }
-        }
-        // DOWN from an inner screen/popup lands on the dock tab for
-        // the current screen; UP from the dock returns into the screen.
-        if (e.getAction() == KeyEvent.ACTION_DOWN && !onHome()
-                && (code == KeyEvent.KEYCODE_DPAD_DOWN
-                || code == KeyEvent.KEYCODE_DPAD_UP)) {
-            View f = getCurrentFocus();
-            if (code == KeyEvent.KEYCODE_DPAD_UP && navButtons.contains(f)) {
-                View first = firstFocusable(panel);
-                if (first != null) { first.requestFocus(); return true; }
-            }
-            if (code == KeyEvent.KEYCODE_DPAD_DOWN && !navButtons.contains(f)) {
-                View next = f == null ? null
-                        : f.focusSearch(View.FOCUS_DOWN);
-                if (next == null || next == f || navButtons.contains(next)) {
-                    int sel = Math.max(0, navNames.indexOf(screen));
-                    if (!navButtons.isEmpty())
-                        navButtons.get(Math.min(sel, navButtons.size() - 1))
-                                .requestFocus();
+            if (di >= 0) { // on the dock
+                if (horiz) {
+                    int ni = right ? Math.min(navButtons.size() - 1, di + 1)
+                            : Math.max(0, di - 1);
+                    navButtons.get(ni).requestFocus();
                     return true;
                 }
+                if (down) return true; // dock is the bottom row: stay
+                // UP from dock: into the section, or Home rows above.
+                if (!onHome()) {
+                    View first = firstFocusable(panel);
+                    if (first != null) { first.requestFocus(); return true; }
+                    return true;
+                }
+                return moveFocusRow(false);
             }
-        }
-        // Remote UP/DOWN on Home moves row by row, checked:
-        // top icons <-> Jarvis orb <-> app set <-> Home/Jarvis nav.
-        // Left/right + OK use normal focus/click (opens the item).
-        if (onHome() && e.getAction() == KeyEvent.ACTION_DOWN
-                && (code == KeyEvent.KEYCODE_DPAD_UP
-                || code == KeyEvent.KEYCODE_DPAD_DOWN)) {
-            if (moveFocusRow(code == KeyEvent.KEYCODE_DPAD_DOWN)) return true;
+            if (onHome()) {
+                if (horiz) {
+                    // Explicit Left/Right inside the current Home row.
+                    java.util.List<View> row = homeRowOf(f);
+                    if (row != null) {
+                        int i = row.indexOf(f);
+                        int ni = right ? Math.min(row.size() - 1, i + 1)
+                                : Math.max(0, i - 1);
+                        row.get(ni).requestFocus();
+                        return true;
+                    }
+                    return moveFocusRow(true); // nothing focused: land on dock
+                }
+                return moveFocusRow(down);
+            }
+            // Inside a section panel: geometric nearest neighbour,
+            // never focusSearch into the hidden home screen / dock.
+            if (moveInPanel(f, code)) return true;
+            if (down) { // bottom of section -> dock tab for this screen
+                int sel = Math.max(0, navNames.indexOf(screen));
+                if (!navButtons.isEmpty())
+                    navButtons.get(Math.min(sel, navButtons.size() - 1))
+                            .requestFocus();
+                return true;
+            }
+            return true; // top/side edge of section: stay, no jump back
         }
         return super.dispatchKeyEvent(e);
     }
 
+    /** Home rows in visual order; empty rows skipped so Down can
+     *  never get trapped on an empty apps row (v1.7). */
+    private java.util.List<java.util.List<View>> homeRows() {
+        java.util.List<java.util.List<View>> rows = new ArrayList<>();
+        if (!utilityButtons.isEmpty()) rows.add(new ArrayList<>(utilityButtons));
+        if (orb != null) rows.add(java.util.Collections.singletonList((View) orb));
+        if (!chipButtons.isEmpty()) rows.add(new ArrayList<>(chipButtons));
+        if (!appTiles.isEmpty()) rows.add(new ArrayList<>(appTiles));
+        rows.add(new ArrayList<View>(navButtons));
+        return rows;
+    }
+    private java.util.List<View> homeRowOf(View f) {
+        if (f == null) return null;
+        for (java.util.List<View> row : homeRows())
+            if (row.contains(f)) return row;
+        return null;
+    }
     /** Explicit Home row navigation so UP/DOWN never gets lost. */
     private boolean moveFocusRow(boolean down) {
         View f = getCurrentFocus();
-        java.util.List<View> nav = new ArrayList<>(navButtons);
-        java.util.List<java.util.List<View>> rows = new ArrayList<>();
-        rows.add(utilityButtons);
-        rows.add(java.util.Collections.singletonList((View) orb));
-        if (!chipButtons.isEmpty()) rows.add(chipButtons);
-        rows.add(appTiles);
-        rows.add(nav);
+        java.util.List<java.util.List<View>> rows = homeRows();
         int cur = -1, idx = 0;
         for (int i = 0; i < rows.size(); i++) {
             int j = rows.get(i).indexOf(f);
             if (j >= 0) { cur = i; idx = j; break; }
         }
         if (cur < 0) { // nothing focused yet: land on Home tab / orb
+            java.util.List<View> nav = rows.get(rows.size() - 1);
             View target = down && !nav.isEmpty() ? nav.get(0) : orb;
             if (target != null) target.requestFocus();
             return true;
@@ -995,11 +1102,62 @@ public class AvanHomeActivity extends Activity {
         if (next < 0 || next >= rows.size()) return true; // stay, no wrap jump
         java.util.List<View> row = rows.get(next);
         if (row.isEmpty()) return true;
-        // Keep roughly the same column when moving between wide rows.
-        int col = Math.min(idx, row.size() - 1);
-        if (rows.get(cur).size() > 1 && row.size() > 1)
-            col = Math.round(idx * (row.size() - 1f) / (rows.get(cur).size() - 1f));
+        int col;
+        if (next == rows.size() - 1) {
+            // Down into the dock lands on the CURRENT screen tab
+            // (Home on Home), not a column-scaled random option.
+            col = Math.max(0, navNames.indexOf(screen));
+            col = Math.min(col, row.size() - 1);
+        } else {
+            col = Math.min(idx, row.size() - 1);
+            if (rows.get(cur).size() > 1 && row.size() > 1)
+                col = Math.round(idx * (row.size() - 1f) / (rows.get(cur).size() - 1f));
+        }
         row.get(col).requestFocus();
+        return true;
+    }
+    /** All visible focusable options inside the section panel. */
+    private void collectFocusable(View v, java.util.List<View> out) {
+        if (v == null || v.getVisibility() != View.VISIBLE) return;
+        if (v.isFocusable() && v.isEnabled()) out.add(v);
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++)
+                collectFocusable(g.getChildAt(i), out);
+        }
+    }
+    /** Section D-pad: nearest option in the pressed direction by
+     *  on-screen centre. Returns false only at the panel edge. */
+    private boolean moveInPanel(View f, int code) {
+        java.util.List<View> opts = new ArrayList<>();
+        collectFocusable(panel, opts);
+        if (opts.isEmpty()) return false;
+        if (f == null || !opts.contains(f)) {
+            opts.get(0).requestFocus();
+            return true;
+        }
+        int[] fp = new int[2]; f.getLocationOnScreen(fp);
+        float fx = fp[0] + f.getWidth() / 2f, fy = fp[1] + f.getHeight() / 2f;
+        View best = null; float bestScore = Float.MAX_VALUE;
+        for (View v : opts) {
+            if (v == f || v.getWidth() == 0 || v.getHeight() == 0) continue;
+            int[] vp = new int[2]; v.getLocationOnScreen(vp);
+            float dx = vp[0] + v.getWidth() / 2f - fx;
+            float dy = vp[1] + v.getHeight() / 2f - fy;
+            boolean ok; float score;
+            if (code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                ok = dx > 4 && Math.abs(dy) < f.getHeight(); score = dx + Math.abs(dy) * 3;
+            } else if (code == KeyEvent.KEYCODE_DPAD_LEFT) {
+                ok = dx < -4 && Math.abs(dy) < f.getHeight(); score = -dx + Math.abs(dy) * 3;
+            } else if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                ok = dy > 4; score = dy + Math.abs(dx) * 2;
+            } else {
+                ok = dy < -4; score = -dy + Math.abs(dx) * 2;
+            }
+            if (ok && score < bestScore) { bestScore = score; best = v; }
+        }
+        if (best == null) return false;
+        best.requestFocus();
         return true;
     }
 
@@ -1028,33 +1186,34 @@ public class AvanHomeActivity extends Activity {
                     themeGrading(255));
             sel.setCornerRadius(dp(999)); // true oval pill
             sel.setStroke(Math.max(1, dp(1)), 0xCCFFFFFF); // thin light border
-            GradientDrawable selF = new GradientDrawable(
-                    GradientDrawable.Orientation.LEFT_RIGHT,
-                    themeGrading(255));
-            selF.setCornerRadius(dp(999)); // true oval pill
-            selF.setStroke(dp(3), Color.WHITE);
+            // v1.8: FOCUSED dock option = true oval pill filled
+            // with the APPLIED THEME gradient + thick white edge
+            // (selected-but-unfocused = same gradient, thin edge),
+            // so the option you are about to click is unmistakable
+            // and its shape never jumps.
+            GradientDrawable foc = themeGradientBg(999, 3);
             GradientDrawable un = new GradientDrawable();
             un.setColor(0x00000000); un.setCornerRadius(dp(999)); // true oval pill
             un.setStroke(0, 0x00000000); // transparent — sits directly on wallpaper
-            GradientDrawable unF = new GradientDrawable();
-            unF.setColor(withAlpha(theme.accent, 46)); unF.setCornerRadius(dp(999)); // true oval pill
-            unF.setStroke(dp(2), theme.accent);
             StateListDrawable sd = new StateListDrawable();
-            sd.addState(new int[]{android.R.attr.state_focused}, selected ? selF : unF);
+            sd.addState(new int[]{android.R.attr.state_focused}, foc);
             sd.addState(new int[]{}, selected ? sel : un);
             b.setBackground(sd);
-            int navInk = selected ? onAccentText()
+            boolean focused = b.isFocused();
+            int navInk = (focused || selected) ? onAccentText()
                     : (theme.light ? 0xFF14202A : 0xE6FFFFFF);
             b.setTextColor(navInk);
-            // Vector dock icon, recoloured with its label. This is
+            // Vector dock icon, recoloured with its label, intrinsic
+            // bounds so it can never render blank/clipped on TV. This is
             // drawn, not a font glyph, so it cannot disappear on TVs
             // whose font lacks the old unicode symbols.
             DockIconDrawable dockIcon = new DockIconDrawable(
-                    navNames.get(i), dp(15), navInk); // reference-size dock icon, neat beside big label
-            b.setCompoundDrawables(dockIcon, null, null, null);
-            b.setCompoundDrawablePadding(dp(6));
+                    navNames.get(i), dp(20), navInk); // v1.8 full-size bottom icon pack, same optical size every option
+            optionIcons.put(b, dockIcon);
+            b.setCompoundDrawablesWithIntrinsicBounds(dockIcon, null, null, null);
+            b.setCompoundDrawablePadding(dp(7));
             b.setTypeface(Typeface.create("sans-serif",
-                    selected ? Typeface.BOLD : Typeface.NORMAL));
+                    (selected || focused) ? Typeface.BOLD : Typeface.NORMAL));
         }
     }
 
@@ -1096,12 +1255,13 @@ public class AvanHomeActivity extends Activity {
             b.setMinHeight(dp(46)); b.setMinimumHeight(dp(46));
             b.setMinWidth(0); b.setMinimumWidth(0);
             b.setPadding(dp(4), 0, dp(4), 0); // equal cells give the spacing, not padding
-            // Gentle focus lift only — the default 1.04 scale made
-            // end options overlap/clip at the row edge.
+            // v1.9 overlap fix: NO focus scale in the dock — the
+            // 1.02 lift made the focused Jarvis pill touch/overlap
+            // the neighbouring Home pill in the photo. Gradient
+            // pill + white edge alone shows focus, shape exact.
             b.setOnFocusChangeListener((v, f) -> {
-                if (f) v.bringToFront();
-                v.animate().scaleX(f ? 1.02f : 1f).scaleY(f ? 1.02f : 1f)
-                        .setDuration(140).start();
+                refreshNavSelection(); // theme-gradient focus pill
+                v.setScaleX(1f); v.setScaleY(1f);
             });
             // EQUAL cell for every option (0 width + weight 1):
             // Home/Jarvis/Lights/Media Wall/Music/Cricket/News/
@@ -1109,13 +1269,17 @@ public class AvanHomeActivity extends Activity {
             // centre line in the dock row.
             LinearLayout.LayoutParams nlp =
                     new LinearLayout.LayoutParams(0, dp(46), 1f);
-            nlp.setMargins(dp(2), 0, dp(2), 0);
+            nlp.setMargins(dp(5), 0, dp(5), 0); // v1.9: clear 10dp gap, pills never touch
             b.setLayoutParams(nlp);
             navButtons.add(b); navNames.add(s);
             navRow.addView(b);
         }
         refreshNavSelection();
-        if (navRow.getChildCount() > 0) navRow.getChildAt(0).requestFocus();
+        // v1.7: never yank focus back to Home on rebuild — land on
+        // the current screen tab (Home only on first start).
+        int selTab = Math.max(0, navNames.indexOf(screen));
+        if (!navButtons.isEmpty())
+            navButtons.get(Math.min(selTab, navButtons.size() - 1)).requestFocus();
         buildAppsDock();
     }
 
@@ -1174,22 +1338,11 @@ public class AvanHomeActivity extends Activity {
      *  white ring + outer white glow layer. Used for app tiles and
      *  the "+" tile; top 5 icons draw the same in TopIconView. */
     private Drawable whiteLightBg(int cornerRad) {
-        // Real-TV selected overlay (MAYUR 2026-12-23): subtle white
-        // ring + soft glow AROUND the tile only — no full white wash
-        // over it, app icon colours stay fully visible.
-        GradientDrawable glow = new GradientDrawable();
-        glow.setColor(0x2EFFFFFF); // soft outer glow, low alpha
-        glow.setCornerRadius(dp(cornerRad + 6));
-        GradientDrawable body = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{0x731A1E26, 0x6611141A}); // same dark tile body
-        body.setCornerRadius(dp(cornerRad));
-        body.setStroke(dp(2), Color.WHITE); // clean white ring
-        android.graphics.drawable.LayerDrawable layers =
-                new android.graphics.drawable.LayerDrawable(
-                        new Drawable[]{glow, body});
-        layers.setLayerInset(1, dp(5), dp(5), dp(5), dp(5));
-        return layers;
+        // v1.8: focused app tile/card = applied-theme GRADIENT
+        // ring in the tile's exact rounded shape (outer radius =
+        // tile radius, no oversized glow layer), dark inner card
+        // so the real app icon colours stay fully visible.
+        return gradientRingBg(cornerRad, 0xFF1A1E26);
     }
     private View.OnFocusChangeListener whiteLightFocus() {
         return (v, f) -> {
@@ -1259,8 +1412,9 @@ public class AvanHomeActivity extends Activity {
         img.setAdjustViewBounds(false);
         android.graphics.Bitmap bmp = appIconBitmap(pkg, dp(sizeDp) * 2);
         if (bmp != null) img.setImageBitmap(bmp);
-        else { // honest fallback: coloured initial, never blank
-            img.setBackgroundColor(0xFF2A3444);
+        else { // v1.8 icon-pack fallback: proper app icon, never blank
+            img.setImageDrawable(new DockIconDrawable("Apps", dp(sizeDp),
+                    Color.WHITE));
             img.setContentDescription(label);
         }
         return img;
@@ -1290,10 +1444,11 @@ public class AvanHomeActivity extends Activity {
             img.setScaleType(ImageView.ScaleType.FIT_CENTER);
             img.setImageBitmap(iconBmp);
             tile.addView(img, new LinearLayout.LayoutParams(dp(46), dp(46)));
-        } else {
-            TextView g = text(name == null || name.isEmpty() ? "?"
-                    : name.substring(0, 1), 20, Color.WHITE);
-            g.setGravity(Gravity.CENTER);
+        } else { // v1.8 icon-pack fallback instead of a bare letter
+            ImageView g = new ImageView(this);
+            g.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            g.setImageDrawable(new DockIconDrawable("Apps", dp(42),
+                    Color.WHITE));
             tile.addView(g, new LinearLayout.LayoutParams(-1, dp(42)));
         }
         TextView label = text(name, 12, Color.WHITE);
@@ -1313,7 +1468,7 @@ public class AvanHomeActivity extends Activity {
             return true;
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(118), dp(76));
-        lp.setMargins(dp(9), dp(6), dp(9), dp(6)); // clear gap: separate tiles, no full tab
+        lp.setMargins(dp(8), dp(6), dp(8), dp(6)); // 16dp gap between app cards, like reference App library
         tile.setLayoutParams(lp);
         appTiles.add(tile);
         return tile;
@@ -1332,8 +1487,10 @@ public class AvanHomeActivity extends Activity {
         sd.addState(new int[]{android.R.attr.state_focused}, whiteLightBg(16));
         sd.addState(new int[]{}, bg);
         tile.setBackground(sd);
-        TextView plus = text("+", 34, Color.WHITE);
-        plus.setGravity(Gravity.CENTER); plus.setIncludeFontPadding(false);
+        ImageView plus = new ImageView(this); // v1.8 vector add icon
+        plus.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        plus.setImageDrawable(new DockIconDrawable("Add app", dp(38),
+                Color.WHITE));
         tile.addView(plus, new LinearLayout.LayoutParams(-1, dp(42)));
         TextView label = text("Add app", 12, Color.WHITE);
         label.setGravity(Gravity.CENTER); label.setIncludeFontPadding(false);
@@ -1341,10 +1498,46 @@ public class AvanHomeActivity extends Activity {
         tile.setOnFocusChangeListener(whiteLightFocus());
         tile.setOnClickListener(v -> show("AddApp"));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(118), dp(76));
-        lp.setMargins(dp(9), dp(6), dp(9), dp(6)); // clear gap: separate tiles, no full tab
+        lp.setMargins(dp(8), dp(6), dp(8), dp(6)); // 16dp gap between app cards, like reference App library
         tile.setLayoutParams(lp);
         appTiles.add(tile);
         return tile;
+    }
+    /** App-library card (v1.7, reference photo): dark card, real
+     *  icon centred, name under it, 16dp gap to the next card,
+     *  focused = thick white ring on dark card. */
+    private LinearLayout sectionAppCard(String label, String pkg,
+            boolean marked, View.OnClickListener click) {
+        LinearLayout cardV = new LinearLayout(this);
+        cardV.setOrientation(LinearLayout.VERTICAL);
+        cardV.setGravity(Gravity.CENTER);
+        cardV.setPadding(dp(12), dp(16), dp(12), dp(12));
+        GradientDrawable normal = new GradientDrawable();
+        normal.setColor(0xFF23262E); normal.setCornerRadius(dp(20));
+        normal.setStroke(Math.max(1, dp(1)), 0x14FFFFFF);
+        Drawable focused = gradientRingBg(20, 0xFF23262E); // v1.8 theme gradient ring, exact card shape
+        StateListDrawable sd = new StateListDrawable();
+        sd.addState(new int[]{android.R.attr.state_focused}, focused);
+        sd.addState(new int[]{}, normal);
+        cardV.setBackground(sd);
+        cardV.setFocusable(true); cardV.setClickable(true);
+        cardV.setContentDescription(label);
+        ImageView img = appIconView(pkg, label, 64);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(64), dp(64));
+        ilp.gravity = Gravity.CENTER_HORIZONTAL;
+        cardV.addView(img, ilp);
+        TextView n = text((marked ? "\u2713 " : "") + label, 15, Color.WHITE);
+        n.setGravity(Gravity.CENTER); n.setSingleLine(true);
+        n.setEllipsize(TextUtils.TruncateAt.END);
+        n.setPadding(0, dp(10), 0, 0);
+        cardV.addView(n, new LinearLayout.LayoutParams(-1, -2));
+        cardV.setOnFocusChangeListener((v, f) -> {
+            if (f) v.bringToFront();
+            v.animate().scaleX(f ? 1.03f : 1f).scaleY(f ? 1.03f : 1f)
+                    .setDuration(120).start();
+        });
+        cardV.setOnClickListener(click);
+        return cardV;
     }
     /** App picker popup: every installed TV app, real icon, tap = pin/unpin. */
     private void showAppPicker() {
@@ -1363,31 +1556,21 @@ public class AvanHomeActivity extends Activity {
         Collections.sort(apps, (a, b) -> a[0].compareToIgnoreCase(b[0]));
         LinearLayout row = null;
         for (int i = 0; i < apps.size(); i++) {
-            if (i % 3 == 0) row = rowOf(c);
+            if (i % 4 == 0) row = rowOf(c);
             String label = apps.get(i)[0], pkg = apps.get(i)[1];
             boolean isPinned = pinned.contains(pkg);
-            LinearLayout pill = new LinearLayout(this);
-            pill.setGravity(Gravity.CENTER_VERTICAL);
-            pill.setPadding(dp(12), dp(8), dp(16), dp(8));
-            pill.setBackground(focusBg(glass(22), 22));
-            pill.setFocusable(true); pill.setClickable(true);
-            pill.addView(appIconView(pkg, label, 40),
-                    new LinearLayout.LayoutParams(dp(40), dp(40)));
-            TextView n = text("  " + (isPinned ? "\u2713 " : "") + label, 15, Color.WHITE);
-            n.setSingleLine(true); n.setEllipsize(TextUtils.TruncateAt.END);
-            pill.addView(n);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
-            lp.setMargins(dp(5), dp(5), dp(5), dp(5));
-            pill.setLayoutParams(lp);
-            pill.setOnClickListener(v -> {
-                java.util.List<String> p = pinnedPackages();
-                if (p.contains(pkg)) { p.remove(pkg); status(label + " removed from dock."); }
-                else { p.add(pkg); status(label + " added to dock."); }
-                savePinned(p);
+            LinearLayout cardV = sectionAppCard(label, pkg, isPinned, v -> {
+                java.util.List<String> pp = pinnedPackages();
+                if (pp.contains(pkg)) { pp.remove(pkg); status(label + " removed from dock."); }
+                else { pp.add(pkg); status(label + " added to dock."); }
+                savePinned(pp);
                 buildAppsDock();
                 show("AddApp"); // refresh checkmarks, stay in picker
             });
-            row.addView(pill);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(150), 1f);
+            lp.setMargins(dp(8), dp(8), dp(8), dp(8)); // 16dp app gap like reference
+            cardV.setLayoutParams(lp);
+            row.addView(cardV);
         }
         if (apps.isEmpty()) line(c, "No installed apps found on this TV.");
         LinearLayout r = rowOf(c);
@@ -1413,26 +1596,25 @@ public class AvanHomeActivity extends Activity {
                 && !s.equals("Input") && !s.equals("Account")
                 && !s.equals("Wallpaper") && !s.equals("Display")) s = "Guest";
         screen = s;
+        final int gen = ++showGen;
         refreshNavSelection(); // Home/Jarvis tab colour = selected theme
         if (themeFx != null) themeFx.setVisibility(s.equals("Home") ? View.VISIBLE : View.GONE); // theme overlay Home only
         boolean popup = isPopup(s);
-        if (overlayDim != null) overlayDim.setVisibility(popup ? View.VISIBLE : View.GONE);
-        panel.removeAllViews();
         boolean home = s.equals("Home");
-        // POPUP (MAYUR 2026-12-23): top-4 icons open instantly as an
-        // overlay card over Home with an X to close — no full screen
-        // rebuild, no lag. Inner dock tabs keep full screens.
-        homeLayout.setVisibility(home || popup ? View.VISIBLE : View.GONE);
+        // SECTION PANEL (v1.7, reference photos): any section open
+        // = solid dark panel only, home screen NOT seen behind it.
+        // Home layout itself is unchanged when you go back.
+        if (overlayDim != null)
+            overlayDim.setVisibility(home ? View.GONE : View.VISIBLE);
+        panel.removeAllViews();
+        homeLayout.setVisibility(home ? View.VISIBLE : View.GONE);
         if (appsDockRow != null)
             appsDockRow.setVisibility(home ? View.VISIBLE : View.GONE);
         scrollPanel.setVisibility(home ? View.GONE : View.VISIBLE);
         LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(-1, 0, 1f);
-        if (popup) {
-            spLp.setMargins(dp(210), dp(8), dp(210), dp(8));
-            scrollPanel.setBackground(glass(18));
-        } else {
-            scrollPanel.setBackground(null);
-        }
+        if (popup) spLp.setMargins(dp(210), dp(8), dp(210), dp(8));
+        else if (!home) spLp.setMargins(dp(64), dp(8), dp(64), dp(8));
+        scrollPanel.setBackground(home ? null : sectionPanelBg());
         scrollPanel.setLayoutParams(spLp);
         updateGreeting();
         try {
@@ -1512,10 +1694,20 @@ public class AvanHomeActivity extends Activity {
                 appsDockRow.animate().alpha(1f).setDuration(240).start();
             }
         }
-        if (home) { wireFocus(); }
-        else {
-            // Land focus inside the opened screen/popup, never lost.
+        if (home) {
+            wireFocus();
+            // Returning Home: focus stays where it was if still
+            // valid; only a lost focus lands, on the Home tab.
+            View f = getCurrentFocus();
+            if (f == null || homeRowOf(f) == null) {
+                if (!navButtons.isEmpty()) navButtons.get(0).requestFocus();
+            }
+        } else {
+            // Land focus inside the opened section, never lost.
+            // Generation guard: a stale post from an earlier screen
+            // must never pull focus back (Home/Jarvis bounce, v1.7).
             scrollPanel.post(() -> {
+                if (gen != showGen) return;
                 View first = firstFocusable(panel);
                 if (first != null) first.requestFocus();
                 else if (!navButtons.isEmpty()) {
@@ -1603,8 +1795,10 @@ public class AvanHomeActivity extends Activity {
             defSd.addState(new int[]{android.R.attr.state_focused}, defBgF);
             defSd.addState(new int[]{}, defBg);
             def.setBackground(defSd); def.setTextColor(onAccentText());
-            def.setCompoundDrawables(new DockIconDrawable("Home", dp(20),
-                    onAccentText()), null, null, null);
+            DockIconDrawable defIcon = new DockIconDrawable("Home", dp(20),
+                    onAccentText());
+            optionIcons.put(def, defIcon);
+            def.setCompoundDrawablesWithIntrinsicBounds(defIcon, null, null, null);
             def.setCompoundDrawablePadding(dp(7));
             ts(def, 16); def.setTypeface(Typeface.create("sans-serif", Typeface.BOLD)); // reference size/weight
             def.setSingleLine(true);
@@ -1630,19 +1824,35 @@ public class AvanHomeActivity extends Activity {
         chipButtons.clear();
         for (String[] chip : chips) {
             Button b = button(chip[0], v -> show(chip[1]));
-            b.setCompoundDrawables(new DockIconDrawable("Jarvis", dp(18),
-                    JARVIS_BLUE), null, null, null);
+            DockIconDrawable chipIcon = new DockIconDrawable(chip[0], dp(18),
+                    JARVIS_BLUE); // v1.8 chip's own icon, not all Jarvis
+            optionIcons.put(b, chipIcon);
+            b.setCompoundDrawablesWithIntrinsicBounds(chipIcon, null, null, null);
             b.setCompoundDrawablePadding(dp(6));
             ts(b, 14);
             b.setSingleLine(true); b.setEllipsize(TextUtils.TruncateAt.END);
             b.setGravity(Gravity.CENTER);
             b.setMinWidth(0); b.setMinimumWidth(0);
             b.setPadding(dp(10), 0, dp(10), 0);
-            // Equal-width cell + 6dp gap each side = 12dp between
-            // chips, never overlapping at any TV size.
+            // v1.9 overlap fix (MAYUR voice, 2026-12-31): chips
+            // below JARVIS SUGGESTS must never touch each other.
+            // No focus scale on chips (the generic 1.03 lift made
+            // neighbouring pills overlap in the photo), and a
+            // clear 16dp gap between equal-width cells.
+            b.setOnFocusChangeListener((v, f) -> {
+                Button bb = (Button) v;
+                Object tag = bb.getTag();
+                int normalInk = tag instanceof Integer ? (Integer) tag : ink();
+                bb.setTextColor(f ? onAccentText() : normalInk);
+                DockIconDrawable ic = optionIcons.get(bb);
+                if (ic != null) ic.setColor(f ? onAccentText() : normalInk);
+                bb.setTypeface(Typeface.create("sans-serif",
+                        f ? Typeface.BOLD : Typeface.NORMAL));
+                v.setScaleX(1f); v.setScaleY(1f); // never grow into neighbours
+            });
             LinearLayout.LayoutParams clp =
                     new LinearLayout.LayoutParams(0, dp(44), 1f);
-            clp.setMargins(dp(6), dp(4), dp(6), dp(4));
+            clp.setMargins(dp(8), dp(4), dp(8), dp(4)); // 16dp between chips
             b.setLayoutParams(clp);
             chipButtons.add(b);
             suggestCol.addView(b);
@@ -2211,23 +2421,14 @@ public class AvanHomeActivity extends Activity {
         for (int i = 0; i < apps.size(); i++) {
             if (i % 5 == 0) row = rowOf(c);
             ResolveInfo ri = apps.get(i);
-            LinearLayout pill = new LinearLayout(this);
-            pill.setGravity(Gravity.CENTER_VERTICAL);
-            pill.setPadding(dp(14), dp(8), dp(18), dp(8));
-            pill.setBackground(focusBg(glass(22), 22));
-            pill.setFocusable(true); pill.setClickable(true);
-            pill.addView(appIconView(ri.activityInfo.packageName,
-                    String.valueOf(ri.loadLabel(pm)), 40),
-                    new LinearLayout.LayoutParams(dp(40), dp(40))); // real icon, clear
-            TextView n = text("  " + ri.loadLabel(pm), 16, Color.WHITE);
-            pill.addView(n);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-            lp.setMargins(dp(5), dp(5), dp(5), dp(5));
-            pill.setLayoutParams(lp);
-            pill.setOnFocusChangeListener((v, f) ->
-                    v.animate().scaleX(f ? 1.04f : 1f).scaleY(f ? 1.04f : 1f).setDuration(100).start());
-            pill.setOnClickListener(v -> launchPackage(ri.activityInfo.packageName));
-            row.addView(pill);
+            String label = String.valueOf(ri.loadLabel(pm));
+            String pkg = ri.activityInfo.packageName;
+            LinearLayout cardV = sectionAppCard(label, pkg, false,
+                    v -> launchPackage(pkg));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(150), 1f);
+            lp.setMargins(dp(8), dp(8), dp(8), dp(8)); // 16dp app gap like reference
+            cardV.setLayoutParams(lp);
+            row.addView(cardV);
         }
         if (apps.isEmpty()) line(c, "No launchable apps found.");
     }
@@ -2253,9 +2454,7 @@ public class AvanHomeActivity extends Activity {
                 GradientDrawable y = new GradientDrawable();
                 y.setColor(0x66FFC93D); y.setCornerRadius(dp(16));
                 y.setStroke(dp(2), 0xFFFFC93D);
-                GradientDrawable yf = new GradientDrawable();
-                yf.setColor(0xFFFFE9A8); yf.setCornerRadius(dp(16));
-                yf.setStroke(dp(3), 0xFF33E0FF);
+                GradientDrawable yf = themeGradientBg(20, 3); // v1.8 theme gradient, tile shape
                 StateListDrawable sd = new StateListDrawable();
                 sd.addState(new int[]{android.R.attr.state_focused}, yf);
                 sd.addState(new int[]{}, y);
@@ -2350,7 +2549,7 @@ public class AvanHomeActivity extends Activity {
         line(c, label);
         EditText e = new EditText(this);
         e.setText(value); e.setTextColor(Color.WHITE); ts(e, 17);
-        e.setBackground(focusBg(glass(12), 12));
+        e.setBackground(focusRingBg(glass(12), 16, 0xFF14181F)); // gradient ring, text stays readable
         e.setPadding(dp(16), dp(10), dp(16), dp(10));
         if (secret) e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         c.addView(e, new LinearLayout.LayoutParams(-1, -2)); // auto-fit width
@@ -2358,12 +2557,40 @@ public class AvanHomeActivity extends Activity {
     }
 
 
-    /** Apply + persist theme, rebuild UI. Jarvis blue orb, no border. */
+    /** Apply + persist theme IN PLACE (v1.7). The old recreate()
+     *  restarted the wallpaper carousel (manual wallpaper reset)
+     *  and threw focus back to Home. Now: same wallpaper, same
+     *  screen, focus returns to the theme you just picked.
+     *  Jarvis blue orb, no border — unchanged. */
     private void applyTheme(Theme t) {
+        theme = t;
         store.saveTheme(t.name);
-        skipBurstOnce = true;
-        status("Theme: " + t.name);
-        recreate();
+        for (View tv : utilityButtons)
+            ((TopIconView) tv).setThemeGradient(t.grade1, t.grade2, t.grade3, t.gradeInk);
+        refreshNavSelection();
+        buildAppsDock(); // app tile accent ring follows theme
+        // Side-panel titles take the new theme grading colour.
+        for (LinearLayout pn : new LinearLayout[]{todayPanel, homeNowPanel, sideNotePanel}) {
+            if (pn != null && pn.getChildCount() > 0
+                    && pn.getChildAt(0) instanceof TextView)
+                ((TextView) pn.getChildAt(0)).setTextColor(theme.grade2);
+        }
+        String stay = screen;
+        show(stay); // rebuild current section/home with new theme
+        status("Theme: " + t.name + " · wallpaper unchanged");
+        if ("Themes".equals(stay)) {
+            handler.post(() -> {
+                java.util.List<View> opts = new ArrayList<>();
+                collectFocusable(panel, opts);
+                for (View v : opts) {
+                    if (v instanceof Button && ((Button) v).getText() != null
+                            && ((Button) v).getText().toString().contains(t.name)) {
+                        v.requestFocus();
+                        break;
+                    }
+                }
+            });
+        }
     }
 
     /** Theme picker: all themes, swatch dot + name, checkmark = current. */
@@ -2376,13 +2603,15 @@ public class AvanHomeActivity extends Activity {
             final Theme t = Theme.ALL[i];
             Button b = button((t.name.equals(theme.name) ? "\u2713 " : "\u25CF ") + t.name,
                     v -> applyTheme(t));
-            b.setTextColor(t.gradeInk);
+            b.setTextColor(t.gradeInk); b.setTag(t.gradeInk);
+            DockIconDrawable thIcon = optionIcons.get(b);
+            if (thIcon != null) thIcon.setColor(t.gradeInk);
             GradientDrawable sw = new GradientDrawable(
                     GradientDrawable.Orientation.LEFT_RIGHT,
                     new int[]{t.grade1, t.grade2, t.grade3});
             sw.setCornerRadius(dp(t.radius));
             sw.setStroke(dp(2), t.accent);
-            b.setBackground(focusBg(sw, 22));
+            b.setBackground(focusBg(sw, t.radius));
             row.addView(b);
         }
         LinearLayout r = rowOf(c);
@@ -2390,23 +2619,32 @@ public class AvanHomeActivity extends Activity {
         r.addView(button("Close", v -> show("Home")));
     }
 
-    /** Tile button: glass tile, focused = light invert (white fill, dark text). */
+    /** Tile button: glass tile + icon on top (v1.8 icon pack),
+     *  focused = applied-theme gradient in the exact tile shape. */
     private Button tileButton(String label, View.OnClickListener click) {
         Button b = new Button(this);
         b.setText(label); ts(b, 16); b.setTextColor(ink());
+        b.setTag(ink());
         b.setAllCaps(false);
-        Drawable normal = glass(16);
-        GradientDrawable focused = new GradientDrawable();
-        focused.setColor(0xFFF2F7FA); focused.setCornerRadius(dp(16));
-        focused.setStroke(dp(3), 0xFF33E0FF);
+        DockIconDrawable tileIcon = new DockIconDrawable(label, dp(24), ink());
+        optionIcons.put(b, tileIcon);
+        b.setCompoundDrawablesWithIntrinsicBounds(null, tileIcon, null, null);
+        b.setCompoundDrawablePadding(dp(4));
+        Drawable normal = glass(16); // radius resolves to 20 off-home
         StateListDrawable sd = new StateListDrawable();
-        sd.addState(new int[]{android.R.attr.state_focused}, focused);
+        sd.addState(new int[]{android.R.attr.state_focused},
+                themeGradientBg(20, 3));
         sd.addState(new int[]{}, normal);
         b.setBackground(sd);
         b.setPadding(dp(18), dp(14), dp(18), dp(14));
         b.setFocusable(true);
         b.setOnFocusChangeListener((v, f) -> {
-            ((Button) v).setTextColor(f ? 0xFF10202E : ink());
+            Button bb = (Button) v;
+            Object tag = bb.getTag();
+            int normalInk = tag instanceof Integer ? (Integer) tag : ink();
+            bb.setTextColor(f ? onAccentText() : normalInk);
+            DockIconDrawable ic = optionIcons.get(bb);
+            if (ic != null) ic.setColor(f ? onAccentText() : normalInk);
             v.animate().scaleX(f ? 1.04f : 1f).scaleY(f ? 1.04f : 1f).setDuration(100).start();
         });
         b.setOnClickListener(click);

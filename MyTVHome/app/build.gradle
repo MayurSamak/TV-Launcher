@@ -8,8 +8,8 @@ android {
         applicationId "com.mytvhome"
         minSdk 21
         targetSdk 34
-        versionCode 7
-        versionName "1.6"
+        versionCode 10
+        versionName "1.9"
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

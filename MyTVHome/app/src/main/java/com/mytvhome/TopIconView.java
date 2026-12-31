@@ -19,6 +19,13 @@ public class TopIconView extends View {
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint icon = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private int grade1 = 0xFFF58C9D, grade2 = 0xFFF26060,
+            grade3 = 0xFFF78E3B, gradeInk = 0xFF2A0E14;
+    /** Applied theme gradient for the focused disc (v1.8). */
+    public void setThemeGradient(int g1, int g2, int g3, int ink) {
+        grade1 = g1; grade2 = g2; grade3 = g3; gradeInk = ink;
+        invalidate();
+    }
 
     public TopIconView(Context c, int type) {
         super(c);
@@ -51,11 +58,10 @@ public class TopIconView extends View {
         float w = getWidth(), h = getHeight();
         float cx = w / 2f, cy = h / 2f, r = Math.min(w, h) / 2f - 2f;
         if (isFocused()) {
-            // Real-TV selected overlay (MAYUR 2026-12-23): subtle
-            // soft glow AROUND the disc only — no full white wash
-            // over the icon. Disc stays dark glass, glyph white.
+            // Soft glow around the disc, tinted by theme grade2.
+            int glow = (grade2 & 0x00FFFFFF) | 0x38000000;
             fill.setShader(new android.graphics.RadialGradient(cx, cy, r * 1.35f,
-                    new int[]{0x00FFFFFF, 0x38FFFFFF, 0x00FFFFFF},
+                    new int[]{0x00000000, glow, 0x00000000},
                     new float[]{0.72f, 0.88f, 1f},
                     android.graphics.Shader.TileMode.CLAMP));
             cv.drawCircle(cx, cy, r * 1.35f, fill);
@@ -64,9 +70,16 @@ public class TopIconView extends View {
         // soft drop shadow
         fill.setColor(0x40000000);
         cv.drawCircle(cx, cy + r * 0.06f, r, fill);
-        // dark glass disc always, focused or not (no white wash)
-        fill.setColor(0x9911141A); // darker disc so white glyph stands out
+        // v1.8: focused = APPLIED THEME gradient disc (exact
+        // circle shape), unfocused dark glass.
+        if (isFocused()) {
+            fill.setShader(new android.graphics.LinearGradient(
+                    cx - r, cy, cx + r, cy,
+                    new int[]{grade1, grade2, grade3}, null,
+                    android.graphics.Shader.TileMode.CLAMP));
+        } else fill.setColor(0x9911141A);
         cv.drawCircle(cx, cy, r, fill);
+        fill.setShader(null);
         stroke.setStyle(Paint.Style.STROKE);
         // selected = clean white ring around the dark disc
         stroke.setStrokeWidth(isFocused() ? Math.max(2.5f, r * 0.07f)
@@ -77,8 +90,8 @@ public class TopIconView extends View {
         // every icon spans cx-11u..cx+11u and cy-11u..cy+11u, so all
         // five are the same size and perfectly centred in the circle.
         float u = r / 21f;
-        icon.setStrokeWidth(2.7f * u); // bold white glyph, clearly visible
-        icon.setColor(Color.WHITE); // white glyph always, dark disc
+        icon.setStrokeWidth(2.7f * u); // bold glyph, clearly visible
+        icon.setColor(isFocused() ? gradeInk : Color.WHITE);
         switch (type) {
             case MONITOR: { // screen + stand, bounds -11u..+11u both axes
                 RectF s = new RectF(cx - 11 * u, cy - 11 * u, cx + 11 * u, cy + 4 * u);

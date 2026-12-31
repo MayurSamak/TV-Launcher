@@ -2,7 +2,7 @@
 
 **A production-style Android TV home screen — stunning wallpaper, Jarvis voice assistant, live home panels, and 25 themes including Gradient Pink-Orange and Arc Orange.**
 
-Built by [Mayur Samak](https://github.com/MayurSamak) · Package `com.mytvhome` · Version 1.6
+Built by [Mayur Samak](https://github.com/MayurSamak) · Package `com.mytvhome` · Version 1.9
 
 [![Build APK](https://github.com/MayurSamak/TV-Launcher/actions/workflows/build.yml/badge.svg)](https://github.com/MayurSamak/TV-Launcher/actions/workflows/build.yml)
 [![Latest Release](https://img.shields.io/github/v/release/MayurSamak/TV-Launcher?label=latest%20APK)](https://github.com/MayurSamak/TV-Launcher/releases/latest)
@@ -15,9 +15,9 @@ Built by [Mayur Samak](https://github.com/MayurSamak) · Package `com.mytvhome` 
 
 ---
 
-![Latest build — v1.1](docs/latest.jpg)
+![Latest build — v1.9](docs/latest.jpg)
 
-*Latest build — v1.1 (2026-12-23): transparent glass panels, top 5 icons, combined oval dock, Gradient Pink-Orange*
+*Latest build — v1.9 (2026-12-31): Jarvis chips + dock pills no-overlap spacing fix*
 
 ## Contents
 
@@ -63,19 +63,22 @@ After that, power-on and the Home button open this launcher every time.
 
 ## Highlights
 
-- **v1.1 performance fix** — smooth on low-end and all-brand Android TVs: wallpaper decoded to the TV's real resolution (not oversized 8K bitmaps), no invisible 60 fps layers, reduced orb/FX work, cached installed-app list, single-drawable glass with no heavy shadows.
+- **Lightweight by design** — plain Java, source about 1.3 MB, only one library dependency (ZXing, for the QR code), release build minified + resources shrunk, no heavy framework. Wallpaper is decoded on a background thread, sampled to the TV's real resolution and capped (not oversized 8K bitmaps in memory), thumbnails decode one-by-one, no invisible 60 fps layers, cached installed-app list, single-drawable glass with no heavy shadows. Most of the APK size is the bundled wallpapers, not the code.
 - **Auto-fit size** — layout scales to the real screen, so nothing is half-cut on 720p, 1080p or 4K TVs of any size. Android 5.0+ (minSdk 21).
 - **Full wallpaper, transparent glass** — wallpaper neat edge-to-edge full screen; Today, Live Side Note and Home Now are transparent glass with **no white border**, so the wallpaper shows through every section. No glass bar behind the top row, app row or dock.
 - **18 wallpapers** with a 30-minute carousel, crossfade and shuffle. Each wallpaper is centre-cropped and decoded exactly to the TV resolution — full screen, no stretch, no bars, no half image.
 - **25 production themes** — Gradient Pink-Orange, Aura, Glass, Redpill, Flower Lotus, Redblood, Ocean, Sunset, Mint, Gold, Midnight, Floora, Pinkblossom, Graphite, Neon, Aurora, Sakura, Arc Orange, Lava, Ice, Forest, Royal Purple, Cyberpunk, Minimal White, Cinematic Black.
   - Panels stay neutral transparent glass — no colour wash over the wallpaper.
   - Colour lives on the selected dock pill, the **Set as default launcher** oval button and panel-title accents. Gradient Pink-Orange grading: light pink `#F58C9D` → coral-red `#F26060` → orange `#F78E3B`.
-  - Top icons stay neutral white in every theme. Jarvis orb stays fixed blue, with no border/frame.
-  - Theme choice is saved on the TV and survives restart.
+  - Top icons stay neutral white when not focused; the focused top icon becomes a theme-gradient disc. Jarvis orb stays fixed blue, with no border/frame.
+  - **Changing theme keeps your wallpaper** — the theme applies in place with no screen restart, so the same wallpaper, same screen and your place in the list stay. Theme choice and a manually chosen wallpaper are saved on the TV and survive restart.
 - **Top 5 icons** — Monitor · Input · Wallpaper · Theme · Settings: neat, same size, centred in their circles, straight line over Home Now, labels aligned. Each opens instantly as a popup overlay with an ✕ close button; Back also closes. No glass behind them.
 - **Apps — only "+" to start** — no pre-set app row. The row starts with a single separate **+ Add app** tile. Tap it to pick from your installed TV apps; added apps show their **real original icons**, launch the real app, stay in the order you added them, and long-press removes one. App tiles are separate with gaps — no tab/bar behind them.
-- **One combined oval dock** — Home · Jarvis · Lights · Media · Music · Cricket · News · Settings in a single oval capsule on the wallpaper. The selected option is a matching oval pill with the theme gradient. Big readable labels with drawn vector icons (visible on every TV font).
-- **Explicit D-pad focus** — focus moves correctly top icons ↔ Jarvis orb ↔ suggestion chips ↔ apps ↔ dock, keeps its column, lands inside opened screens/popups, and Back returns Home. Selected item shows a subtle white ring + soft glow — never a full white wash, app colours stay visible.
+- **One combined oval dock** — Home · Jarvis · Lights · Media · Music · Cricket · News · More · Settings in a single oval capsule on the wallpaper, with a clear gap between options so pills never touch or overlap. Big readable labels with full-size drawn vector icons (visible on every TV font).
+- **Icon pack everywhere** — every option has its own proper vector icon: dock, More, Settings, Jarvis suggestion chips, section buttons, Lights/Input tiles and Add-app. No blank/clipped icons and no text-only options where an icon belongs.
+- **Explicit D-pad focus, clearly highlighted** — Left/Right moves in order and stops at the ends (no wrap, no jump back to Home): dock Home → Jarvis → Lights → … → Settings. Inside a section, focus moves to the nearest option in the pressed direction; Down from a section lands on that screen's dock tab, Up from the dock returns into the section, and Back returns Home. The option you are about to click is unmistakable: a **theme-gradient pill in the exact shape of the option** (true oval in the dock, same corner radius in sections/tiles) with a white edge; app cards/tiles get a theme-gradient ring in the exact card shape. Changing theme recolours the highlighted option to that theme — there is never confusion about where you are.
+- **Section panel like a real TV menu** — opening any section (Apps, Theme, Wallpaper, Settings, …) shows one solid dark rounded panel only; the home screen is not seen behind it. Options inside are equal dark cards/buttons with a clear gap (16dp in Apps), real app icons and names, so the section reads like a TV Inputs/App-library menu.
+- **No overlap** — Jarvis suggestion chips have a clear 16dp gap and dock pills a clear 10dp gap, with no focus enlargement, so neighbouring options never touch.
 - **Jarvis OFF by default** — no auto-ask, no wake listening at start. Jarvis activates only on **hold-OK (600 ms)**, the remote mic key, the Jarvis tab mic, or the phone/PC control website. On app open it only speaks the greeting: *"Hey, User. Welcome to Launcher!"*
 - **Opening splash + new icon** — the yellow Need for Speed car photo shows immediately when the app opens and fades after about 2.2 s (any key/tap skips); after that, only the wallpaper carousel. New red/blue app icon, round/adaptive icon and TV banner.
 - **Lightweight transitions** — 200–240 ms fade/rise/scale for popups, tabs and returning Home; hardware transforms only, no heavy blur, so low-end TVs stay smooth.
@@ -96,15 +99,27 @@ After that, power-on and the Home button open this launcher every time.
 | Left | **Today** (real weather + calendar + clock) and **Live Side Note** — transparent glass, no border |
 | Centre | Single **HOME** heading, Jarvis orb (blue, no border, OFF until hold-OK), **JARVIS SUGGESTS** centred with suggestion chips in one neat row, no overlap |
 | Right | **Home Now** — real Wi-Fi, device, storage/RAM, installed apps, default-launcher state, and the oval gradient **Set as default launcher** button |
-| Bottom | Separate app tiles starting with only **+ Add app** (real icons for apps you add), then the **one combined oval dock**: Home · Jarvis · Lights · Media · Music · Cricket · News · Settings |
+| Bottom | Separate app tiles starting with only **+ Add app** (real icons for apps you add), then the **one combined oval dock**: Home · Jarvis · Lights · Media · Music · Cricket · News · More · Settings — clear gaps, gradient-pill highlight on the option you are about to click |
 
 ---
 
 ## Screenshots
 
-![Latest build — v1.1](docs/latest.jpg)
+![Latest build — v1.9](docs/latest.jpg)
 
-**Latest build — v1.1 (2026-12-23)** — Transparent glass panels with no border, top 5 icons over Home Now, one combined oval dock with oval gradient selected pill, only "+" Add app tile, Jarvis suggests centred. Theme: Gradient Pink-Orange · Wallpaper: Iron Man.
+**Latest build — v1.9 (2026-12-31)** — Jarvis suggestion chips and dock pills separated with clear gaps (no overlap), gradient-pill highlight, full icon pack.
+
+![Section panel — Apps](docs/section-apps.jpg)
+
+**Section panel (v1.7)** — opening a section shows one solid dark panel only, home screen not seen behind it; equal app cards with real icons and a clear gap.
+
+![Theme change keeps wallpaper](docs/theme-same-wallpaper.jpg)
+
+**Theme change (v1.7)** — theme applies in place; the same wallpaper stays.
+
+![More options icon pack](docs/more-option-icons.jpg)
+
+**More options (v1.8)** — every option has its own icon; the focused option is a theme-gradient shape with a white edge.
 
 ![Fourth build](docs/build-04.jpg)
 
@@ -286,6 +301,8 @@ The TV does **not** auto-update this launcher. To update:
 
 Every push to `main` auto-builds and auto-creates a new Release, so the latest Release is always the newest build. If Android says the update is incompatible, the old build was signed differently — uninstall the old launcher first (see below), then install the new APK.
 
+**After installing an update, quick test:** ① dock Left/Right Home → Jarvis → … → Settings, gradient pill clearly on one option, pills not touching; ② chips below JARVIS SUGGESTS separated, no overlap; ③ open Apps/Theme/Wallpaper — solid dark section panel, home not seen behind; ④ change theme — same wallpaper stays, highlight recolours; ⑤ More/Settings icons all visible; ⑥ Settings → Phone Remote QR/PIN still pairs, Disconnect ends the session; ⑦ Home button still opens this launcher.
+
 ---
 
 ## Uninstall
@@ -334,7 +351,7 @@ gradle assembleDebug --no-daemon
 # APK: app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Toolchain: Java 17 (Temurin), Gradle 8.4, compileSdk 34, targetSdk 28.
+Toolchain: Java 17 (Temurin), Gradle 8.4, compileSdk 34, targetSdk 34, minSdk 21. Only dependency: ZXing core 3.5.3 (QR code). Release build: minify + shrinkResources on.
 
 ---
 
@@ -370,7 +387,7 @@ TV-Launcher/
 │           │   ├── BootReceiver.java        # Power-on home
 │           │   └── wallpaper/WallpaperCarousel.java
 │           └── res/
-├── docs/                            # README screenshots (latest.jpg = v1.1)
+├── docs/                            # README screenshots (latest.jpg = v1.9)
 ├── LICENSE                          # MIT (code only)
 └── README.md
 ```
@@ -382,7 +399,8 @@ TV-Launcher/
 - The TV holds **no house passwords and no Home Assistant token** — only a revocable TV key for the home server, stored AES-256-GCM encrypted in AndroidKeyStore (never plaintext, never a website credential).
 - Locks and alarm are never controlled from the remote; they need phone approval.
 - Calendar is read only after you grant permission, and only to show today's events.
-- The control website is LAN-only. Do not expose it to the internet.
+- The control website is LAN-only. Do not expose it to the internet, and **never port-forward port 8771**.
+- Phone pairing is protected: the QR carries **no PIN** (type the 6-digit one-time PIN shown on the TV; it expires in 10 minutes), sessions are hashed, expire after 4 hours (max 4) and work only from the paired device's IP. **Disconnect** ends every session immediately and rotates the PIN, so old PINs/tokens are useless. The TV IP/QR/PIN appear only inside Settings → Phone Remote, never on the home screen.
 - Guest mode shows nothing private.
 
 ---
@@ -398,6 +416,9 @@ TV-Launcher/
 | Input switch does nothing | Some TVs only switch from their own Source button — use that, then press Home. |
 | Weather/calendar empty | Check internet; tap "Allow calendar" once for events. |
 | Control website does not open | Same Wi-Fi as the TV, use the exact `http://<TV-IP>:8771/` from Settings. |
+| Focus looks lost / wrong option highlighted | The highlighted option is the theme-gradient pill/ring with a white edge. Press Back to return Home, then move with the D-pad — focus stops at the ends and never wraps. |
+| Wallpaper changed after picking a theme | It should not (v1.7+): theme applies in place and keeps the same wallpaper. If it changed, you are on an older APK — install the latest Release. |
+| Icons blank or options overlapping | Fixed in v1.8/v1.9 — install the latest Release APK over the old one. |
 
 
 ---
@@ -485,6 +506,26 @@ GitHub: [@MayurSamak](https://github.com/MayurSamak)
 The **code** in this repository is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for the full text. You may use, copy, modify, merge, publish, distribute, sublicense, and sell copies of the code, as long as the copyright and permission notices are kept. The software is provided "as is", without warranty.
 
 **Not covered by MIT:** the bundled wallpaper images and any movie/series/game/brand artwork or logos. Those belong to their respective owners and are included for personal TV use only. If you fork or redistribute this project publicly, replace the wallpapers and brand artwork with your own.
+
+## v1.9 — 2026-12-31 (Jarvis overlap fix)
+
+- **No overlap below Jarvis** — suggestion chips under JARVIS SUGGESTS now have a clear 16dp gap between equal cells and no focus scale, so neighbouring pills never touch/overlap.
+- **Dock pills separated** — bottom dock options have a clear 10dp gap and no focus scale; the focused Jarvis gradient pill no longer touches the Home pill.
+- Layout, gradient focus, icons, D-pad navigation, wallpaper behaviour and security design unchanged.
+
+## v1.8 — 2026-12-31 (option icon pack + theme-gradient clicked shape)
+
+- **Icon pack everywhere** — bottom dock icons are full-size (20dp) with intrinsic bounds so they cannot render blank/clipped, and every other option now has its own proper vector icon: More (Remote/Memory/Brief/Checks/Build/Gestures/Car/Energy/Security/Prayer/Try it/Themes/Account), Settings, Jarvis chips, section buttons, Lights/Input tiles, Add-app and app-icon fallbacks. No text-only options where an icon belongs.
+- **Clicked/focused shape fixed** — the focused option keeps its exact correct shape (true oval pill in the dock, same corner radius as unfocused in sections/tiles/cards, no shape jump) and is filled with the **applied theme gradient** + white edge; app cards/tiles and text fields get a theme-gradient ring in the exact card shape. Top icons focus as a theme-gradient disc. Changing theme recolours the clicked option to that theme.
+- Layout, D-pad navigation, wallpaper behaviour and security design (QR/PIN/sessions, LAN-only, never port-forward 8771) unchanged.
+
+## v1.7 — 2026-12-31 (focus, section panel, theme keeps wallpaper)
+
+- **D-pad selecting fixed** — every direction is explicit and clamped: dock Home → Jarvis → Lights → … in order, no wrap, no jump back to Home. Section panels move to the nearest option in the pressed direction; Down from a section lands on that screen's dock tab, Up from the dock returns into the section. Stale focus posts can no longer pull focus back.
+- **Focus clearly visible** — the option you are about to click is a solid white pill/card with black bold text (dock, buttons, top icons), like a real TV Inputs menu. The current screen tab keeps its theme gradient, so cursor and current screen are never confused.
+- **Section panel like reference** — opening any section shows one solid dark rounded panel only; the home screen is not seen behind it. Apps / Add-app are equal dark cards with real icons and a clear 16dp gap, focused card gets a thick white ring.
+- **Theme change keeps wallpaper** — theme now applies in place (no screen restart), so the same wallpaper stays, the same screen stays, and focus returns to the theme you picked. A manually chosen wallpaper is also saved and survives restart.
+- Layout, security design (QR/PIN/sessions, LAN-only, never port-forward 8771) unchanged.
 
 ## v1.6 — 2026-12-24 (disconnect auto-reset + remaining security)
 

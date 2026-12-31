@@ -6,7 +6,13 @@ public class WallpaperCarousel {
  public interface Listener{void onWallpaper(String name,int index,int total);}
  private final Context ctx;private final ImageView front,back;private final Handler h=new Handler(Looper.getMainLooper());
  private List<String> files=new ArrayList<>();private Listener listener;private boolean running;private int manualIndex=-1;private long manualSlot=-1;
- public WallpaperCarousel(Context c,ImageView front,ImageView back){ctx=c.getApplicationContext();this.front=front;this.back=back;loadList();}
+ public WallpaperCarousel(Context c,ImageView front,ImageView back){ctx=c.getApplicationContext();this.front=front;this.back=back;loadList();
+  // v1.7: manual wallpaper choice survives restart/theme change.
+  // It was in-memory only, so recreate() reset it to the time slot.
+  SharedPreferences sp=ctx.getSharedPreferences("wallpaper",0);
+  manualSlot=sp.getLong("manual_slot",-1);
+  String mp=sp.getString("manual_path","");
+  if(mp!=null&&!mp.isEmpty())manualIndex=files.indexOf(mp);}
  public void setListener(Listener l){listener=l;}
  public long intervalMs(){return ctx.getSharedPreferences("wallpaper",0).getLong("interval_min",30)*60000L;}
  public void setIntervalMinutes(int m){ctx.getSharedPreferences("wallpaper",0).edit().putLong("interval_min",Math.max(1,m)).apply();schedule();}
@@ -17,12 +23,17 @@ public class WallpaperCarousel {
  private boolean prefer8k(){return ctx.getSharedPreferences("wallpaper",0).getBoolean("prefer_8k",true);}
  public int currentIndex(){if(files.isEmpty())return -1;long slot=System.currentTimeMillis()/intervalMs();if(manualIndex>=0&&manualSlot==slot)return manualIndex;int i=(int)(slot%files.size());if(shuffle())i=(int)((slot*7+3)%files.size());return i;}
  public java.util.List<String> files(){return new ArrayList<>(files);}
- public void select(int i){if(i<0||i>=files.size())return;manualSlot=System.currentTimeMillis()/intervalMs();manualIndex=i;show(i,true);}
- public void reload(){files.clear();loadList();show(currentIndex(),true);}
+ public void select(int i){if(i<0||i>=files.size())return;manualSlot=System.currentTimeMillis()/intervalMs();manualIndex=i;persistManual();show(i,true);}
+ public void reload(){String mp=ctx.getSharedPreferences("wallpaper",0).getString("manual_path","");
+  files.clear();loadList();manualIndex=mp==null?-1:files.indexOf(mp);
+  if(manualIndex<0)ctx.getSharedPreferences("wallpaper",0).edit().remove("manual_path").remove("manual_slot").apply();
+  show(currentIndex(),true);}
  public void start(){running=true;show(currentIndex(),false);schedule();}
  public void stop(){running=false;h.removeCallbacksAndMessages(null);}
- public void next(){if(files.isEmpty())return;manualSlot=System.currentTimeMillis()/intervalMs();manualIndex=(currentIndex()+1)%files.size();show(manualIndex,true);}
+ public void next(){if(files.isEmpty())return;manualSlot=System.currentTimeMillis()/intervalMs();manualIndex=(currentIndex()+1)%files.size();persistManual();show(manualIndex,true);}
  private void schedule(){h.removeCallbacksAndMessages(null);if(!running)return;long now=System.currentTimeMillis();long wait=intervalMs()-(now%intervalMs())+500;h.postDelayed(()->{show(currentIndex(),true);schedule();},wait);}
+ private void persistManual(){if(manualIndex<0||manualIndex>=files.size())return;
+  ctx.getSharedPreferences("wallpaper",0).edit().putLong("manual_slot",manualSlot).putString("manual_path",files.get(manualIndex)).apply();}
  private String shownPath;
  private Bitmap shownBitmap;
  private int generation;
