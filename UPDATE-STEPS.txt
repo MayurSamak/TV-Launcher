@@ -1,24 +1,31 @@
-TV-Launcher v2.0 update — MAYUR uploads himself
-Zip contents: MyTVHome/ (source), docs/ (screenshots), README.md, LICENSE
-NOT included: 18 8K wallpapers (already in repo, they stay), .github workflow (unchanged, already in repo)
-This zip = v2.0 glossy glass section options + all-options-reachable focus fix.
-Home screen/layout unchanged. Only options inside sections changed look.
+TV-Launcher v2.3 update — MAYUR uploads himself
+Zip contents: MyTVHome/ (source), docs/ (screenshots incl. v2.3 full
+Home: TODAY + LIVE SIDE NOTE + HOME NOW + big apps), README.md,
+LICENSE, UPDATE-STEPS.txt (this file, for you — do not upload it)
+NOT included: 18 8K wallpapers (already in repo, they stay), .github
+workflow (unchanged, already in repo)
+This zip = v2.3: TODAY + LIVE SIDE NOTE (below Today, above apps) +
+HOME NOW always on Home (previous home layout restored). Big apps,
+Set-as-default lock/unlock and one full section unchanged.
 
 Steps:
 1. Unzip. If it auto-opens inside the folder, go BACK one level.
 2. Open github.com/MayurSamak/TV-Launcher -> Add file -> Upload files.
-3. Drag the CLOSED "MyTVHome" folder + CLOSED "docs" folder + README.md + LICENSE
-   to the repo root (one commit). Do NOT drag the zip itself.
-   GitHub merges: code/README update, existing wallpapers/8k + workflow stay untouched.
-4. Commit to main. GitHub Actions builds automatically — wait for the green tick
-   in the Actions tab, then the new Release APK is ready (no manual APK upload).
-5. Download TV-Launcher.apk from Releases, install it OVER the old version on TV
-   (settings/themes/wallpaper are kept). Set as default again only if Android asks.
-6. Test on TV:
-   [ ] Add App: Right 1->2->3->4 all four cards, white glossy focus, black name,
-       no sliding behind; Right on 4th goes to next row; OK adds that exact app.
-   [ ] Input: glossy glass tiles 3 per row, HDMI 1 white row like reference.
-   [ ] Theme/Wallpaper/Settings/More: glossy glass options, white focused row,
-       every option reachable, panel scrolls down following focus.
-   [ ] Home screen unchanged: dock gradient pill, chips gap, wallpaper same.
-   [ ] Settings -> Phone Remote: QR + PIN pair works; Disconnect ends session.
+3. Drag the CLOSED "MyTVHome" folder + CLOSED "docs" folder + README.md
+   + LICENSE to the repo root (one commit). Do NOT drag the zip or
+   UPDATE-STEPS.txt. GitHub merges: code/README/docs update, existing
+   wallpapers + workflow stay untouched.
+4. Commit to main. GitHub Actions builds automatically — wait for the
+   green tick in Actions, then the new Release APK is ready.
+5. Download TV-Launcher.apk from Releases, install OVER the old version
+   (settings/themes/wallpaper kept).
+
+Test on TV:
+[ ] Home: TODAY left, LIVE SIDE NOTE below it above the big app
+    tiles, HOME NOW right — all three visible, nothing clipped.
+[ ] No note set = "No note yet" card still shows; send a note from
+    phone/PC control = it replaces the placeholder live.
+[ ] Many calendar events today = one row + "+N more", note stays.
+[ ] Big app tiles + Add app same size; Set as default reachable
+    (Right from Next wallpaper), lock/unlock choice works.
+[ ] Click any section = ONE full section only. Back = Home.

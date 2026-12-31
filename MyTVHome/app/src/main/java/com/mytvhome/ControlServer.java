@@ -96,6 +96,9 @@ public class ControlServer {
         if (System.currentTimeMillis() > pinExpiresAt) rotatePin();
         return PIN;
     }
+    /** When the displayed PIN stops working (v2.1: the Remote screen
+     *  refreshes itself before this, never shows a dead PIN). */
+    public static long pinExpiresAt() { return pinExpiresAt; }
 
     private static final class Session {
         final long expiresAt; final String ip;

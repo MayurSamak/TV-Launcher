@@ -115,7 +115,8 @@ public class AvanHomeActivity extends Activity {
     private LinearLayout panel, navRow, homeLayout, todayPanel, homeNowPanel, suggestCol;
     private LinearLayout utilityBar; // 5 neutral circular icons, top-right (no theme)
     private View themeFx; // theme light overlay: HOME ONLY (MAYUR 2026-12-21)
-    private LinearLayout appsDock, appsDockRow; // bottom brand apps: separate tiles, NO combined dock/tab background (MAYUR 2026-12-21)
+    private LinearLayout appsDock, appsDockRow;
+    private LinearLayout topRowView, dockRowView; // hidden in a section (v2.2 full section only) // bottom brand apps: separate tiles, NO combined dock/tab background (MAYUR 2026-12-21)
     private final java.util.List<Button> navButtons = new ArrayList<>();
     private final java.util.List<String> navNames = new ArrayList<>();
     private Theme theme = Theme.ALL[0];
@@ -155,6 +156,8 @@ public class AvanHomeActivity extends Activity {
     private volatile boolean guest;
     private int pinTries;
     private long pinLockUntil;
+    private String shownRemotePin; // PIN currently on Remote/Checks screen (v2.1)
+    private boolean guestNeedsPin; // guest was wanted but no PIN set (v2.1)
     private volatile String screen = "Home";
     private int showGen; // stale focus posts must never yank focus back (v1.7)
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -205,6 +208,8 @@ public class AvanHomeActivity extends Activity {
             java.util.concurrent.Executors.newSingleThreadExecutor();
     private final java.util.List<View> chipButtons = new ArrayList<>();
     private final java.util.List<View> homeExtraButtons = new ArrayList<>(); // Today/HomeNow buttons, D-pad reachable (v2.0)
+    private Button defaultLauncherBtn; // Home Now Set-default (v2.2 spatial D-pad path)
+    private Button allowCalendarBtn;
     private final java.util.Map<Button, DockIconDrawable> optionIcons = new java.util.WeakHashMap<>();
     private java.util.Map<String,String> appCache; // label->package, built once
     private void computeUiScale() {
@@ -425,8 +430,8 @@ public class AvanHomeActivity extends Activity {
      *  white in every theme — theme is NOT applied at the top. */
     private TopIconView utilityButton(int type, String desc, View.OnClickListener click) {
         TopIconView b = new TopIconView(this, type);
-        b.setThemeGradient(theme.grade1, theme.grade2, theme.grade3,
-                theme.gradeInk); // v1.8 focused disc = theme gradient
+        // v2.2: top icons NEVER take theme colour — white/bold
+        // highlight only (MAYUR on-TV catch).
         b.setContentDescription(desc);
         b.setOnFocusChangeListener((v, f) -> {
             v.invalidate();
@@ -507,10 +512,13 @@ public class AvanHomeActivity extends Activity {
     private LinearLayout card(String title) {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(sectionCardBg()); // v1.7 solid dark section card like reference photos
-        c.setPadding(dp(22), dp(18), dp(22), dp(18));
+        // v2.2: NO inner card/tab. The section panel itself is
+        // the one full section; content sits directly on it
+        // (before: panel + inner card = double panel).
+        c.setBackground(null);
+        c.setPadding(dp(22), dp(14), dp(22), dp(14));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.setMargins(0, dp(5), 0, dp(5));
+        lp.setMargins(0, 0, 0, 0);
         c.setLayoutParams(lp);
         TextView h = text(title, 19, Color.WHITE);
         h.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -625,7 +633,20 @@ public class AvanHomeActivity extends Activity {
         store = new HomeStore(this);
         theme = Theme.byName(store.themeName());
         assistant = new AssistantStore(this);
-        guest = store.nobodyHome();
+        // v2.1: guest mode persists across recreate/restart (explicit
+        // guest-on, or nobody home). It can only be ON when a household
+        // PIN exists to leave it — with no PIN we never trap the owner
+        // in guest mode; status says set a PIN first (below).
+        pinTries = store.pinTries();
+        pinLockUntil = store.pinLockUntil();
+        guest = store.guestOn() || store.nobodyHome();
+        if (guest && !store.hasPin()) {
+            guest = false;
+            guestNeedsPin = true;
+            store.setGuestOn(false);
+        } else if (guest) {
+            store.setGuestOn(true); // persist nobody-home guest too
+        }
 
         FrameLayout root = new FrameLayout(this);
         root.setFitsSystemWindows(false); // wallpaper edge-to-edge, no bars
@@ -666,6 +687,7 @@ public class AvanHomeActivity extends Activity {
         content.setBackground(null); // nothing behind home content
         content.setPadding(dp(40), dp(18), dp(40), dp(14));
         LinearLayout topRow = new LinearLayout(this);
+        topRowView = topRow;
         topRow.setBackground(null); // no glass/bar behind date, Home, time, 5 icons
         topRow.setOrientation(LinearLayout.HORIZONTAL);
         topRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -780,6 +802,7 @@ public class AvanHomeActivity extends Activity {
 
         scrollPanel = new ScrollView(this);
         scrollPanel.setVerticalScrollBarEnabled(false);
+        scrollPanel.setFocusable(false); // v2.2: container never takes D-pad focus
         panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(36), dp(6), dp(36), dp(6));
@@ -804,6 +827,7 @@ public class AvanHomeActivity extends Activity {
         appsDockRow.setClipChildren(false); appsDockRow.setClipToPadding(false);
         HorizontalScrollView appsScroll = new HorizontalScrollView(this);
         appsScroll.setHorizontalScrollBarEnabled(false);
+        appsScroll.setFocusable(false); // v2.2: tiles take focus, not the scroller
         appsScroll.setBackground(null);
         appsScroll.setClipChildren(false); appsScroll.setClipToPadding(false);
         appsDock = new LinearLayout(this);
@@ -823,6 +847,7 @@ public class AvanHomeActivity extends Activity {
         // oval capsule/bar, like his original approved screenshot.
         // Selected option = pink-orange grading pill inside it.
         LinearLayout dockRow = new LinearLayout(this);
+        dockRowView = dockRow;
         dockRow.setOrientation(LinearLayout.HORIZONTAL);
         dockRow.setGravity(Gravity.CENTER);
         dockRow.setBackground(null);
@@ -954,9 +979,20 @@ public class AvanHomeActivity extends Activity {
         scheduleAssistantChecks();
         if (skipBurstOnce) { skipBurstOnce = false; hideSplash(); }
         handler.postDelayed(this::hideSplash, 2200);
-        // Jarvis OFF on open (MAYUR 2026-12-23): no auto-ask, no
+        // Jarvis OFF on open by default (MAYUR 2026-12-23): no
         // wake-word listening. Hold OK or use the control website.
-        status("Jarvis off — hold OK to talk.");
+        // v2.1: auto-ask is honoured when it was turned ON from the
+        // control website (before, the setting did nothing).
+        if (guestNeedsPin) {
+            status("Set a household PIN in Settings first — guest mode stays off until then.");
+        } else if (assistant.autoAssistant() && !guest) {
+            status("Jarvis auto-ask on — hold OK to talk any time.");
+            handler.postDelayed(() -> {
+                if (assistant.autoAssistant() && !guest) wakeAssistant(true);
+            }, 2500); // after the splash
+        } else {
+            status("Jarvis off — hold OK to talk.");
+        }
     }
 
     private void hideSplash() {
@@ -988,10 +1024,17 @@ public class AvanHomeActivity extends Activity {
         }
     }
     @Override protected void onDestroy() {
+        // v2.1 leak fixes: weatherRefresh re-posted itself every
+        // 30 min forever, thumbExec threads never shut down, and
+        // queued thumbnail decodes kept the dead activity alive.
+        handler.removeCallbacks(weatherRefresh);
         handler.removeCallbacks(assistantTick);
         handler.removeCallbacks(okLongPress);
+        handler.removeCallbacksAndMessages(null);
+        wallpaperThumbGen++; // cancel queued thumbnail decodes
+        thumbExec.shutdownNow();
         if (controlServer != null) controlServer.stop();
-        if (wallpaper != null) wallpaper.stop();
+        if (wallpaper != null) wallpaper.stop(); // also cancels decode
         stopListening();
         if (recognizer != null) { recognizer.destroy(); recognizer = null; }
         if (tts != null) { tts.stop(); tts.shutdown(); tts = null; }
@@ -1006,9 +1049,12 @@ public class AvanHomeActivity extends Activity {
             if (!(e.getKeyCode() == KeyEvent.KEYCODE_DPAD_CENTER
                     || e.getKeyCode() == KeyEvent.KEYCODE_ENTER)) return true;
         }
-        if (e.getAction() == KeyEvent.ACTION_DOWN
-                && e.getKeyCode() == KeyEvent.KEYCODE_BACK && !onHome()) {
-            show("Home"); return true; // popup/inner screen -> home
+        if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+            // v2.2: Back in a section -> Home; Back ON Home is
+            // consumed (a launcher must never finish/exit on Back).
+            if (e.getAction() == KeyEvent.ACTION_DOWN && !onHome())
+                show("Home");
+            return true;
         }
         int code = e.getKeyCode();
         // Voice-assistant / mic key on the remote = wake Jarvis.
@@ -1092,6 +1138,40 @@ public class AvanHomeActivity extends Activity {
                 return moveFocusRow(false);
             }
             if (onHome()) {
+                // v2.2 spatial paths to the side-panel buttons
+                // (Set as default launcher was not reachable):
+                // Right from last chip -> Set default, Left back;
+                // Left from first chip -> Allow calendar;
+                // Down from top Settings icon -> Set default,
+                // Up from Set default -> top Settings icon.
+                if (horiz && right && !chipButtons.isEmpty()
+                        && f == chipButtons.get(chipButtons.size() - 1)
+                        && defaultLauncherBtn != null) {
+                    focusView(defaultLauncherBtn); return true;
+                }
+                if (horiz && !right && f == defaultLauncherBtn
+                        && !chipButtons.isEmpty()) {
+                    focusView(chipButtons.get(chipButtons.size() - 1));
+                    return true;
+                }
+                if (horiz && !right && !chipButtons.isEmpty()
+                        && f == chipButtons.get(0)
+                        && allowCalendarBtn != null) {
+                    focusView(allowCalendarBtn); return true;
+                }
+                if (horiz && right && f == allowCalendarBtn
+                        && !chipButtons.isEmpty()) {
+                    focusView(chipButtons.get(0)); return true;
+                }
+                if (!horiz && down && utilityButtons.size() > 4
+                        && f == utilityButtons.get(4)
+                        && defaultLauncherBtn != null) {
+                    focusView(defaultLauncherBtn); return true;
+                }
+                if (!horiz && !down && f == defaultLauncherBtn
+                        && utilityButtons.size() > 4) {
+                    focusView(utilityButtons.get(4)); return true;
+                }
                 if (horiz) {
                     // Explicit Left/Right inside the current Home row.
                     java.util.List<View> row = homeRowOf(f);
@@ -1109,15 +1189,25 @@ public class AvanHomeActivity extends Activity {
             // Inside a section panel: deterministic row navigation (v2.0),
             // never focusSearch into the hidden home screen / dock.
             if (moveInPanel(f, code)) return true;
-            if (down) { // bottom of section -> dock tab for this screen
-                int sel = Math.max(0, navNames.indexOf(screen));
-                if (!navButtons.isEmpty())
-                    focusView(navButtons.get(Math.min(sel, navButtons.size() - 1)));
-                return true;
-            }
+            if (down) return true; // v2.2 full section: bottom stays (dock hidden, Back = Home)
             return true; // top/side edge of section: stay, no jump back
         }
         return super.dispatchKeyEvent(e);
+    }
+
+    @Override public void onBackPressed() {
+        // v2.2: system/gesture Back path (not dispatchKeyEvent):
+        // section -> Home, Home -> consumed, never finish().
+        if (!onHome()) show("Home");
+    }
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        // v2.2: Home button while a section is open (singleTask
+        // redelivery) goes Home instead of staying in the section.
+        if (intent != null && (intent.hasCategory(Intent.CATEGORY_HOME)
+                || Intent.ACTION_MAIN.equals(intent.getAction())))
+            show("Home");
     }
 
     /** Home rows in visual order; empty rows skipped so Down can
@@ -1137,6 +1227,42 @@ public class AvanHomeActivity extends Activity {
         for (java.util.List<View> row : homeRows())
             if (row.contains(f)) return row;
         return null;
+    }
+    /** Which home row + index has focus, by row identity (v2.2),
+     *  so a rebuild can restore the same spot even though the
+     *  chip/panel button views themselves are recreated. */
+    private String[] homeFocusTag() {
+        View f = getCurrentFocus();
+        if (f == null) return null;
+        if (f == orb) return new String[]{"orb", "0"};
+        java.util.List<?>[] lists = {utilityButtons, chipButtons,
+                homeExtraButtons, appTiles, navButtons};
+        String[] names = {"utility", "chip", "extra", "app", "nav"};
+        for (int i = 0; i < lists.length; i++) {
+            int idx = lists[i].indexOf(f);
+            if (idx >= 0) return new String[]{names[i],
+                    String.valueOf(idx)};
+        }
+        return null;
+    }
+    private boolean restoreHomeFocus(String[] tag) {
+        if (tag == null) return false;
+        java.util.List<View> row = null;
+        switch (tag[0]) {
+            case "orb": if (orb != null) { focusView(orb); return true; }
+                return false;
+            case "utility": row = new ArrayList<>(utilityButtons); break;
+            case "chip": row = new ArrayList<>(chipButtons); break;
+            case "extra": row = new ArrayList<>(homeExtraButtons); break;
+            case "app": row = new ArrayList<>(appTiles); break;
+            case "nav": row = new ArrayList<View>(navButtons); break;
+            default: return false;
+        }
+        if (row.isEmpty()) return false;
+        int idx = 0;
+        try { idx = Integer.parseInt(tag[1]); } catch (Exception ignore) {}
+        focusView(row.get(Math.max(0, Math.min(idx, row.size() - 1))));
+        return true;
     }
     /** Focus + scroll-follows-focus (v2.0). Our dispatchKeyEvent
      *  intercepts D-pad before ScrollView/HorizontalScrollView can
@@ -1187,10 +1313,19 @@ public class AvanHomeActivity extends Activity {
         focusView(row.get(col));
         return true;
     }
+    /** Scroll containers are never options themselves (v2.2):
+     *  HorizontalScrollView/ScrollView report focusable, so the
+     *  collectors used to stop at the More scroller and its 15
+     *  buttons were unreachable by D-pad. Always recurse into
+     *  them and collect the real options inside. */
+    private boolean isScrollContainer(View v) {
+        return v instanceof ScrollView || v instanceof HorizontalScrollView;
+    }
     /** All visible focusable options inside the section panel. */
     private void collectFocusable(View v, java.util.List<View> out) {
         if (v == null || v.getVisibility() != View.VISIBLE) return;
-        if (v.isFocusable() && v.isEnabled()) out.add(v);
+        if (!isScrollContainer(v) && v.isFocusable() && v.isEnabled())
+            out.add(v);
         if (v instanceof android.view.ViewGroup) {
             android.view.ViewGroup g = (android.view.ViewGroup) v;
             for (int i = 0; i < g.getChildCount(); i++)
@@ -1205,6 +1340,12 @@ public class AvanHomeActivity extends Activity {
      *  rows were partly below the fold and focus slid behind. */
     private void collectPanelRows(View v, java.util.List<java.util.List<View>> rows) {
         if (v == null || v.getVisibility() != View.VISIBLE) return;
+        if (isScrollContainer(v)) { // v2.2: recurse, never a row itself
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++)
+                collectPanelRows(g.getChildAt(i), rows);
+            return;
+        }
         if (v.isFocusable() && v.isEnabled()) {
             rows.add(java.util.Collections.singletonList(v));
             return;
@@ -1356,6 +1497,7 @@ public class AvanHomeActivity extends Activity {
         for (String s : rest) row.addView(button(s, v -> show(s)));
         HorizontalScrollView hs = new HorizontalScrollView(this);
         hs.setHorizontalScrollBarEnabled(false);
+        hs.setFocusable(false); // v2.2: More buttons take focus, not the scroller
         hs.addView(row);
         c.addView(hs);
         panel.addView(c);
@@ -1565,36 +1707,33 @@ public class AvanHomeActivity extends Activity {
         tile.setBackground(sd);
         tile.setClipChildren(false); tile.setClipToPadding(false);
         tile.setPadding(dp(6), dp(6), dp(6), dp(6));
-        android.graphics.Bitmap iconBmp = appIconBitmap(pkg, dp(84));
+        android.graphics.Bitmap iconBmp = appIconBitmap(pkg, dp(144)); // v2.2 big tile icon
         if (iconBmp != null) {
             ImageView img = new ImageView(this);
             img.setScaleType(ImageView.ScaleType.FIT_CENTER);
             img.setImageBitmap(iconBmp);
-            tile.addView(img, new LinearLayout.LayoutParams(dp(46), dp(46)));
+            tile.addView(img, new LinearLayout.LayoutParams(dp(72), dp(72)));
         } else { // v1.8 icon-pack fallback instead of a bare letter
             ImageView g = new ImageView(this);
             g.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            g.setImageDrawable(new DockIconDrawable("Apps", dp(42),
+            g.setImageDrawable(new DockIconDrawable("Apps", dp(64),
                     Color.WHITE));
-            tile.addView(g, new LinearLayout.LayoutParams(-1, dp(42)));
+            tile.addView(g, new LinearLayout.LayoutParams(-1, dp(72)));
         }
-        TextView label = text(name, 12, Color.WHITE);
+        TextView label = text(name, 15, Color.WHITE);
         label.setGravity(Gravity.CENTER); label.setSingleLine(true);
         label.setEllipsize(TextUtils.TruncateAt.END);
         label.setIncludeFontPadding(false);
         label.setPadding(0, dp(4), 0, 0);
-        tile.addView(label, new LinearLayout.LayoutParams(-1, dp(18)));
+        tile.addView(label, new LinearLayout.LayoutParams(-1, dp(22)));
         tile.setOnFocusChangeListener(whiteLightFocus());
         tile.setOnClickListener(v -> launchPackage(pkg)); // real app, original icon
-        if (pinnedApp) tile.setOnLongClickListener(v -> {
-            java.util.List<String> p = pinnedPackages();
-            p.remove(pkg);
-            savePinned(p);
-            buildAppsDock(); show("Home");
-            status(name + " removed from dock.");
-            return true;
-        });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(118), dp(76));
+        // v2.2: NO long-press remove on pinned tiles. Hold-OK is
+        // Jarvis (600 ms); the old long-click fired first and
+        // deleted the pinned app instead of waking Jarvis.
+        // Remove an app in + Add app (tap the pinned app again).
+        tile.setLongClickable(false);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(168), dp(116));
         lp.setMargins(dp(8), dp(6), dp(8), dp(6)); // 16dp gap between app cards, like reference App library
         tile.setLayoutParams(lp);
         appTiles.add(tile);
@@ -1616,15 +1755,15 @@ public class AvanHomeActivity extends Activity {
         tile.setBackground(sd);
         ImageView plus = new ImageView(this); // v1.8 vector add icon
         plus.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        plus.setImageDrawable(new DockIconDrawable("Add app", dp(38),
+        plus.setImageDrawable(new DockIconDrawable("Add app", dp(56),
                 Color.WHITE));
-        tile.addView(plus, new LinearLayout.LayoutParams(-1, dp(42)));
-        TextView label = text("Add app", 12, Color.WHITE);
+        tile.addView(plus, new LinearLayout.LayoutParams(-1, dp(72)));
+        TextView label = text("Add app", 15, Color.WHITE);
         label.setGravity(Gravity.CENTER); label.setIncludeFontPadding(false);
-        tile.addView(label, new LinearLayout.LayoutParams(-1, dp(18)));
+        tile.addView(label, new LinearLayout.LayoutParams(-1, dp(22)));
         tile.setOnFocusChangeListener(whiteLightFocus());
         tile.setOnClickListener(v -> show("AddApp"));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(118), dp(76));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(168), dp(116));
         lp.setMargins(dp(8), dp(6), dp(8), dp(6)); // 16dp gap between app cards, like reference App library
         tile.setLayoutParams(lp);
         appTiles.add(tile);
@@ -1731,6 +1870,12 @@ public class AvanHomeActivity extends Activity {
             collectFocusable(panel, before);
             restoreIdx = before.indexOf(getCurrentFocus());
         } else restoreIdx = -1;
+        // v2.2: same-screen Home rebuild (weather refresh, theme
+        // apply) must not yank focus from chips/panels to the Home
+        // tab. Remember WHICH home row + index had focus; the new
+        // chip/panel button at that spot gets it back below.
+        final String[] homeRestore = (s.equals("Home")
+                && screen.equals("Home")) ? homeFocusTag() : null;
         screen = s;
         final int gen = ++showGen;
         refreshNavSelection(); // Home/Jarvis tab colour = selected theme
@@ -1746,10 +1891,18 @@ public class AvanHomeActivity extends Activity {
         homeLayout.setVisibility(home ? View.VISIBLE : View.GONE);
         if (appsDockRow != null)
             appsDockRow.setVisibility(home ? View.VISIBLE : View.GONE);
+        // v2.2 FULL SECTION ONLY: clicked option opens ONE full
+        // section — no inner card/tab, and no header/dock tab
+        // around it. Back (or Close) returns Home with dock.
+        if (topRowView != null)
+            topRowView.setVisibility(home ? View.VISIBLE : View.GONE);
+        if (dockRowView != null)
+            dockRowView.setVisibility(home ? View.VISIBLE : View.GONE);
         scrollPanel.setVisibility(home ? View.GONE : View.VISIBLE);
         LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(-1, 0, 1f);
-        if (popup) spLp.setMargins(dp(210), dp(8), dp(210), dp(8));
-        else if (!home) spLp.setMargins(dp(64), dp(8), dp(64), dp(8));
+        // v2.2: every section is ONE full section (popups too —
+        // no narrow inner tab at 210dp side margins).
+        if (!home) spLp.setMargins(0, dp(6), 0, dp(6));
         scrollPanel.setBackground(home ? null : sectionPanelBg());
         scrollPanel.setLayoutParams(spLp);
         updateGreeting();
@@ -1782,7 +1935,8 @@ public class AvanHomeActivity extends Activity {
             case "Wallpaper": showWallpaperOverlay(); break;
             case "Display": showSimple("Monitor / Display",
                     "Display, picture and HDMI-CEC settings live in TV Settings. "
-                    + "Use the Input icon for Sources, Wallpaper icon to change wallpaper."); break;
+                    + "Use the Input icon for Sources, Wallpaper icon to change wallpaper.",
+                    false); break; // real guidance, not sample data
             case "Guest": showGuest(); break;
             case "AddApp": showAppPicker(); break;
             default: showHome();
@@ -1832,11 +1986,15 @@ public class AvanHomeActivity extends Activity {
         }
         if (home) {
             wireFocus();
-            // Returning Home: focus stays where it was if still
-            // valid; only a lost focus lands, on the Home tab.
-            View f = getCurrentFocus();
-            if (f == null || homeRowOf(f) == null) {
-                if (!navButtons.isEmpty()) focusView(navButtons.get(0));
+            if (homeRestore != null && restoreHomeFocus(homeRestore)) {
+                // focus preserved across the rebuild (v2.2)
+            } else {
+                // Returning Home: focus stays where it was if still
+                // valid; only a lost focus lands, on the Home tab.
+                View f = getCurrentFocus();
+                if (f == null || homeRowOf(f) == null) {
+                    if (!navButtons.isEmpty()) focusView(navButtons.get(0));
+                }
             }
         } else {
             // Land focus inside the opened section, never lost.
@@ -1852,6 +2010,22 @@ public class AvanHomeActivity extends Activity {
                     if (!opts.isEmpty())
                         first = opts.get(Math.min(restoreIdx, opts.size() - 1));
                 }
+                if (first == null && restoreIdx < 0
+                        && (screen.equals("Remote")
+                            || screen.equals("Checks"))) {
+                    // v2.2: opening Remote/Checks must show the
+                    // QR/PIN at the top — focus Close/top WITHOUT
+                    // scrolling past it to Disconnect/Save below.
+                    View top = closeButton(panel);
+                    if (top == null) top = firstFocusable(panel);
+                    if (top != null) { focusAtTop(top); return; }
+                }
+                if (first == null && restoreIdx < 0
+                        && (screen.equals("Memory")
+                            || screen.equals("Approvals"))) {
+                    // v2.2: never open on Delete/Cancel request.
+                    first = firstSafeButton();
+                }
                 if (first == null) first = firstFocusable(panel);
                 if (first != null) focusView(first);
                 else if (!navButtons.isEmpty()) {
@@ -1862,7 +2036,10 @@ public class AvanHomeActivity extends Activity {
         }
     }
     private View firstFocusable(View v) {
-        if (v.isFocusable() && v.getVisibility() == View.VISIBLE
+        if (v == null || v.getVisibility() != View.VISIBLE) return null;
+        // v2.2: skip scroll containers (recurse to real options)
+        // and the popup X (Down from X is handled in moveInPanel).
+        if (!isScrollContainer(v) && v.isFocusable() && v.isEnabled()
                 && !(v instanceof Button
                      && "\u2715".equals(((Button) v).getText().toString())))
             return v;
@@ -1875,9 +2052,56 @@ public class AvanHomeActivity extends Activity {
         }
         return null;
     }
+    /** Popup X / Close button at the top of the panel, or null. */
+    private View closeButton(View v) {
+        if (v == null || v.getVisibility() != View.VISIBLE) return null;
+        if (v instanceof Button
+                && ("\u2715".equals(((Button) v).getText().toString())
+                    || "Close".equals(String.valueOf(
+                            v.getContentDescription()))))
+            return v;
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View f = closeButton(g.getChildAt(i));
+                if (f != null) return f;
+            }
+        }
+        return null;
+    }
+    /** First safe (non-destructive) button, for initial focus on
+     *  Memory/Approvals (v2.2): opening the screen must never land
+     *  on Delete / Cancel request, where one stray OK destroys. */
+    private View firstSafeButton() {
+        java.util.List<View> opts = new ArrayList<>();
+        collectFocusable(panel, opts);
+        for (View v : opts) {
+            if (!(v instanceof Button)) continue;
+            String t = ((Button) v).getText().toString().trim();
+            if (t.equals("\u2715") || t.startsWith("Delete")
+                    || t.startsWith("Cancel") || t.startsWith("Remove")
+                    || t.startsWith("Disconnect")) continue;
+            return v;
+        }
+        return null;
+    }
+    /** Focus without scrolling the panel (v2.2 Remote/Checks):
+     *  QR/PIN stays on screen, panel pinned to the top. */
+    private void focusAtTop(View v) {
+        if (v == null) return;
+        v.requestFocus();
+        scrollPanel.post(() -> scrollPanel.scrollTo(0, 0));
+    }
 
     private void showHome() {
+        // v2.3 (MAYUR catch): TODAY (left) + LIVE SIDE NOTE below
+        // it, above the big app tiles, + HOME NOW (right) are
+        // ALWAYS on Home — never hidden. Previous home layout.
+        todayPanel.setVisibility(View.VISIBLE);
+        homeNowPanel.setVisibility(View.VISIBLE);
+        sideNotePanel.setVisibility(View.VISIBLE);
         homeExtraButtons.clear();
+        defaultLauncherBtn = null; allowCalendarBtn = null;
         // Rebuild side panels (keep title child only; no underlines).
         while (todayPanel.getChildCount() > 1) todayPanel.removeViewAt(1);
         while (homeNowPanel.getChildCount() > 1) homeNowPanel.removeViewAt(1);
@@ -1900,11 +2124,19 @@ public class AvanHomeActivity extends Activity {
                 LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, dp(42));
                 alp.setMargins(0, dp(4), 0, dp(2)); allow.setLayoutParams(alp);
                 todayPanel.addView(allow);
+                allowCalendarBtn = allow;
                 homeExtraButtons.add(allow); // D-pad reachable (v2.0)
             } else if (events.isEmpty()) {
                 infoRow(todayPanel, "CAL", "Calendar", "No events today", true);
             } else {
-                for (String[] e : events) infoRow(todayPanel, "CAL", e[0], e[1], true);
+                // v2.3: ONE calendar row (first event, +count of the
+                // rest). Uncapped events grew TODAY until it pushed
+                // the LIVE SIDE NOTE below it off the home screen
+                // (MAYUR catch) — previous home layout proportions.
+                String[] e = events.get(0);
+                String sub = e[1] + (events.size() > 1
+                        ? " · +" + (events.size() - 1) + " more today" : "");
+                infoRow(todayPanel, "CAL", e[0], sub, true);
             }
             infoRow(todayPanel, "◷", new java.text.SimpleDateFormat(
                     "EEE d MMM · h:mm a", Locale.ENGLISH).format(new java.util.Date()),
@@ -1920,8 +2152,9 @@ public class AvanHomeActivity extends Activity {
                     wallpaperText(), true);
             infoRow(homeNowPanel, "⌂", isDefaultLauncher()
                             ? "Default launcher: ON" : "Default launcher: not set",
-                    isDefaultLauncher() ? "TV Home/power-on opens this"
-                            : "Tap below — TV asks once", true);
+                    isDefaultLauncher()
+                            ? "Home opens this · tap below to change/unlock"
+                            : "Tap below — choose this or TV launcher", true);
             // Another option in Home Now (MAYUR 2026-12-21):
             Button def = button(isDefaultLauncher()
                     ? "Default launcher settings" : "Set as default launcher",
@@ -1945,16 +2178,21 @@ public class AvanHomeActivity extends Activity {
             optionIcons.put(def, defIcon);
             def.setCompoundDrawablesWithIntrinsicBounds(defIcon, null, null, null);
             def.setCompoundDrawablePadding(dp(7));
-            ts(def, 16); def.setTypeface(Typeface.create("sans-serif", Typeface.BOLD)); // reference size/weight
+            ts(def, 15); def.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
             def.setSingleLine(true);
             def.setEllipsize(TextUtils.TruncateAt.END);
             def.setGravity(Gravity.CENTER);
+            def.setFocusable(true); def.setClickable(true); // v2.2 reachable + OK clicks
+            def.setContentDescription(isDefaultLauncher()
+                    ? "Default launcher settings — choose TV launcher or this launcher"
+                    : "Set as default launcher");
             def.setMinHeight(0); def.setMinimumHeight(0);
-            def.setPadding(dp(24), 0, dp(24), 0); // clear of the oval ends
+            def.setPadding(dp(12), 0, dp(12), 0); // v2.2: label fits inside panel
             LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, dp(48));
             dlp.setMargins(0, dp(5), 0, dp(3)); def.setLayoutParams(dlp);
             homeNowPanel.addView(def);
-            homeExtraButtons.add(def); // D-pad reachable (v2.0)
+            defaultLauncherBtn = def;
+            homeExtraButtons.add(def); // D-pad reachable (v2.0/v2.2 spatial)
             infoRow(homeNowPanel, "⌂ ", store.serverUrl().isEmpty()
                             ? "Lights / car / energy" : "House server connected",
                     store.serverUrl().isEmpty()
@@ -1969,7 +2207,17 @@ public class AvanHomeActivity extends Activity {
                         {"Next wallpaper", "Wallpaper"}};
         chipButtons.clear();
         for (String[] chip : chips) {
-            Button b = button(chip[0], v -> show(chip[1]));
+            // v2.2: chips do what their label says. "Lights warm"
+            // sets warm (all rooms on) then opens Lights;
+            // "Next wallpaper" advances the wallpaper in place
+            // (before both only opened the section).
+            Button b = button(chip[0], v -> {
+                if (chip[0].equals("Lights warm")) lightsWarm(true);
+                else if (chip[0].equals("Next wallpaper")) {
+                    wallpaper.next();
+                    status("Next wallpaper.");
+                } else show(chip[1]);
+            });
             DockIconDrawable chipIcon = new DockIconDrawable(chip[0], dp(18),
                     JARVIS_BLUE); // v1.8 chip's own icon, not all Jarvis
             optionIcons.put(b, chipIcon);
@@ -2035,21 +2283,12 @@ public class AvanHomeActivity extends Activity {
         } catch (Exception e) { return "Internet: unknown"; }
     }
     private String networkDetail() {
-        try {
-            java.util.Enumeration<java.net.NetworkInterface> ifs =
-                    java.net.NetworkInterface.getNetworkInterfaces();
-            while (ifs.hasMoreElements()) {
-                java.net.NetworkInterface ni = ifs.nextElement();
-                if (!ni.isUp() || ni.isLoopback()) continue;
-                java.util.Enumeration<java.net.InetAddress> addrs = ni.getInetAddresses();
-                while (addrs.hasMoreElements()) {
-                    java.net.InetAddress a = addrs.nextElement();
-                    if (a instanceof java.net.Inet4Address && !a.isLoopbackAddress())
-                        return "TV IP " + a.getHostAddress() + " · control " + controlAddress();
-                }
-            }
-        } catch (Exception ignore) {}
-        return "Control " + controlAddress();
+        // v2.1: NO TV IP / control address on Home, guest or normal —
+        // anyone in the room could read the phone-remote address off
+        // the home screen. It lives only in Settings > Phone Remote
+        // (QR + PIN screen), which guests cannot open.
+        return guest ? "Address hidden in guest mode"
+                     : "Phone Remote QR in Settings";
     }
     private String uptimeText() {
         long m = SystemClock.elapsedRealtime() / 60000;
@@ -2152,20 +2391,22 @@ public class AvanHomeActivity extends Activity {
         } catch (Exception e) { return false; }
     }
     private void requestDefaultLauncher() {
-        // Android 10+: ask for the HOME role — TV shows one system
-        // dialog; after MAYUR taps yes, power-on/Home opens this
-        // launcher every time (until changed in TV Settings).
+        // v2.2 reversible lock/unlock: not default -> HOME role
+        // dialog (choose this launcher = lock Home to it; cancel
+        // = keep the TV launcher). Already default -> open the
+        // system Home-app chooser so MAYUR can switch BACK to the
+        // TV's own launcher any time (before it only said
+        // "already default" and offered no way back).
+        boolean held = isDefaultLauncher();
         try {
-            if (Build.VERSION.SDK_INT >= 29) {
+            if (!held && Build.VERSION.SDK_INT >= 29) {
                 RoleManager rm = (RoleManager) getSystemService(Context.ROLE_SERVICE);
                 if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME)
                         && !rm.isRoleHeld(RoleManager.ROLE_HOME)) {
                     startActivityForResult(
                             rm.createRequestRoleIntent(RoleManager.ROLE_HOME), REQ_HOME_ROLE);
-                    return;
-                }
-                if (rm != null && rm.isRoleHeld(RoleManager.ROLE_HOME)) {
-                    status("Already the default launcher — TV power-on opens this.");
+                    status("Choose MS TV Launcher to lock Home to it, "
+                            + "or Cancel to keep the TV launcher.");
                     return;
                 }
             }
@@ -2173,15 +2414,18 @@ public class AvanHomeActivity extends Activity {
         try {
             startActivity(new Intent(Settings.ACTION_HOME_SETTINGS)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            status("Pick MyTVHome / Avan as the default Home app.");
+            status(held
+                    ? "Pick the TV launcher to unlock/reverse, or "
+                            + "MS TV Launcher to stay locked to this."
+                    : "Pick MS TV Launcher as Home app to lock, "
+                            + "or the TV launcher to keep it.");
         } catch (Exception e) {
             try {
                 startActivity(new Intent(Settings.ACTION_SETTINGS)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                status("TV Settings > Apps > Default apps > Home app > pick this launcher.");
-            } catch (Exception e2) {
-                status("Open TV Settings > Apps > Default apps > Home app and pick this launcher.");
-            }
+            } catch (Exception e2) { /* status below still guides */ }
+            status("TV Settings > Apps > Default apps > Home app: "
+                    + "pick MS TV Launcher (lock) or TV launcher (unlock).");
         }
     }
 
@@ -2189,13 +2433,18 @@ public class AvanHomeActivity extends Activity {
     private void updateSideNote() {
         if (sideNotePanel == null) return;
         while (sideNotePanel.getChildCount() > 1) sideNotePanel.removeViewAt(1);
-        if (!assistant.sideNoteVisible()) {
-            sideNotePanel.setVisibility(View.GONE);
-            return;
-        }
+        // v2.3 (MAYUR catch): the LIVE SIDE NOTE card is ALWAYS on
+        // Home, below TODAY and above the app tiles, like the
+        // previous home layout. Before, no note set = panel GONE,
+        // so on a fresh TV the whole card was missing. No note now
+        // shows an honest placeholder; guest mode shows no private
+        // note text. A real note from phone/PC replaces it live.
         sideNotePanel.setVisibility(View.VISIBLE);
+        boolean hasNote = !guest && assistant.sideNoteVisible();
         TextView head = (TextView) sideNotePanel.getChildAt(0);
-        head.setText("\u25CF LIVE \u00B7 " + assistant.sideNoteTitle().toUpperCase(Locale.ENGLISH));
+        head.setText("\u25CF LIVE \u00B7 " + (hasNote
+                ? assistant.sideNoteTitle().toUpperCase(Locale.ENGLISH)
+                : "SIDE NOTE"));
         ts(head, 12); head.setTextColor(theme.grade2); // reference coral-red title
         head.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         head.setLetterSpacing(0.22f);
@@ -2204,7 +2453,9 @@ public class AvanHomeActivity extends Activity {
         // No LIVE title underline (MAYUR 2026-12-21).
         // Inside like MAYUR reference (2026-12-23): first line =
         // big bold headline, remaining lines = regular body text.
-        String note = assistant.sideNoteText();
+        String note = hasNote ? assistant.sideNoteText()
+                : guest ? "Guest mode\nPrivate note hidden. Unlock to see it."
+                : "No note yet\nAdd a note from phone / PC control.";
         int nl = note.indexOf('\n');
         String headline = nl >= 0 ? note.substring(0, nl) : note;
         String rest = nl >= 0 ? note.substring(nl + 1) : "";
@@ -2227,7 +2478,10 @@ public class AvanHomeActivity extends Activity {
         sideNotePanel.addView(live, new LinearLayout.LayoutParams(-1, -2));
     }
 
-    private String sampleTag() { return store.sampleData() ? " · sample" : ""; }
+    // v2.1: hardcoded screens are ALWAYS labelled sample, whatever
+    // the sample-data toggle says — turning the toggle off used to
+    // present invented Music/Cricket/News/Brief/Day data as real.
+    private String sampleTag() { return " · sample"; }
 
     /** Editable memory: facts, preferences, unfinished. Same store for
      *  voice and text; guests never see it. */
@@ -2235,6 +2489,9 @@ public class AvanHomeActivity extends Activity {
         LinearLayout c = card("Memory — what Jarvis remembers");
         line(c, "Say \"remember that ...\", \"I prefer ...\" or \"remind me to ...\" "
                 + "(English, Hindi or Hinglish), or add below. Delete anything, any time.");
+        // v2.2: safe initial focus (never opens on Delete).
+        LinearLayout top = rowOf(c);
+        top.addView(button("Back home", v -> show("Home")));
         java.util.List<JSONObject> all = assistant.memory();
         if (all.isEmpty()) line(c, "Nothing remembered yet.");
         for (int i = 0; i < all.size(); i++) {
@@ -2289,6 +2546,17 @@ public class AvanHomeActivity extends Activity {
         return b.toString();
     }
 
+    /** "7:30"/"07:30" -> "07:30"; null if not a real HH:mm (v2.2). */
+    private static String normalizeBriefTime(String raw) {
+        if (raw == null) return null;
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("^(\\d{1,2}):([0-5]\\d)$")
+                .matcher(raw.trim());
+        if (!m.matches()) return null;
+        int h = Integer.parseInt(m.group(1));
+        if (h > 23) return null;
+        return String.format(Locale.ENGLISH, "%02d:%s", h, m.group(2));
+    }
     private void showBrief() {
         LinearLayout c = card("Morning brief" + sampleTag());
         line(c, briefText());
@@ -2305,7 +2573,17 @@ public class AvanHomeActivity extends Activity {
         EditText time = field(c, "Brief time (HH:mm)", assistant.briefTime(), false);
         LinearLayout r2 = rowOf(c);
         r2.addView(button("Save brief settings", v -> {
-            assistant.saveBrief(on.isChecked(), time.getText().toString());
+            // v2.2: validate HH:mm — an invalid time used to save
+            // silently and the brief simply never fired.
+            String norm = normalizeBriefTime(time.getText().toString());
+            if (norm == null) {
+                status("Not saved: brief time must be HH:mm "
+                        + "(00:00-23:59), e.g. 07:30.");
+                focusView(time);
+                return;
+            }
+            time.setText(norm);
+            assistant.saveBrief(on.isChecked(), norm);
             status("Morning brief " + (on.isChecked() ? "on at " : "off, was ")
                     + assistant.briefTime());
         }));
@@ -2322,10 +2600,9 @@ public class AvanHomeActivity extends Activity {
         line(c, "Car: battery 9% · fuel 62% · range 212 mi — plug in tonight");
         line(c, "Investments: summary only from the home server; no account "
                 + "numbers, no trading from the TV");
-        line(c, store.serverUrl().isEmpty()
-                ? "Sample data — connect the home server in Settings for real "
-                        + "calendar/email/car/investment feeds."
-                : "Live feeds come from the home server (GET /tv/day).");
+        line(c, "Sample data above — the values on this screen are "
+                + "hardcoded until real calendar/email/car/investment "
+                + "feeds are wired through the home server.");
         LinearLayout r = rowOf(c);
         r.addView(button("Morning brief", v -> show("Brief")));
         r.addView(button("Refresh from server", v -> {
@@ -2361,7 +2638,7 @@ public class AvanHomeActivity extends Activity {
         r.addView(button("Close", v -> show("Home")));
     }
     private void addRemoteQr(LinearLayout c) {
-        ControlServer.ensureFreshPin();
+        shownRemotePin = ControlServer.ensureFreshPin();
         line(c, "1. Phone and TV same Wi-Fi.  2. Scan QR with phone camera.  "
                 + "3. Type the PIN below on the phone (valid 10 minutes, "
                 + "one-time). PC: open http://" + controlAddress()
@@ -2384,7 +2661,7 @@ public class AvanHomeActivity extends Activity {
             qr.setLayoutParams(lp);
             c.addView(qr);
         } catch (Exception ignore) {}
-        TextView pin = text("PIN: " + ControlServer.PIN, 34, Color.WHITE);
+        TextView pin = text("PIN: " + shownRemotePin, 34, Color.WHITE);
         pin.setGravity(Gravity.CENTER); c.addView(pin);
         TextView addr = text("http://" + controlAddress(), 22, Color.WHITE);
         addr.setGravity(Gravity.CENTER); c.addView(addr);
@@ -2457,6 +2734,9 @@ public class AvanHomeActivity extends Activity {
         line(c, "Locks, alarm, spending and sending never happen from the TV. "
                 + "Jarvis queues them here and they run only after your yes "
                 + "on your phone (home server).");
+        // v2.2: safe initial focus (never opens on Cancel request).
+        LinearLayout top = rowOf(c);
+        top.addView(button("Back home", v -> show("Home")));
         java.util.List<JSONObject> all = assistant.approvals();
         if (all.isEmpty()) line(c, "Nothing waiting for approval.");
         for (int i = 0; i < all.size(); i++) {
@@ -2537,15 +2817,31 @@ public class AvanHomeActivity extends Activity {
     private void stopJarvis() { sleepAssistant(false); }
 
     private void showSimple(String title, String body) {
-        LinearLayout c = card(title + (store.sampleData() ? " · sample" : ""));
+        showSimple(title, body, true); // hardcoded content = sample
+    }
+    private void showSimple(String title, String body, boolean sample) {
+        LinearLayout c = card(title + (sample ? " · sample" : ""));
         line(c, body);
     }
     private void showTryIt() {
         LinearLayout c = card("Try it — weather & wallpaper preview");
-        line(c, "Preview every weather loop; wallpaper changes every 30 minutes.");
+        line(c, "Preview every weather loop below; wallpaper changes every 30 minutes.");
+        // v2.2: VISIBLE preview inside the card. Before, buttons
+        // set the full-screen weather layer that sits BEHIND the
+        // wallpaper + solid panel, so nothing visibly changed.
+        WeatherLoopView preview = new WeatherLoopView(this);
+        preview.setCondition(weatherBg.getCondition());
+        preview.setFocusable(false);
+        LinearLayout.LayoutParams plp =
+                new LinearLayout.LayoutParams(-1, dp(220));
+        plp.setMargins(0, dp(8), 0, dp(8));
+        c.addView(preview, plp);
         LinearLayout r = rowOf(c);
         for (String cond : new String[]{"clear", "cloudy", "rain", "storm", "snow", "fog", "night"})
-            r.addView(button(cond, v -> setWeatherLoop(cond)));
+            r.addView(button(cond, v -> {
+                preview.setCondition(cond);
+                setWeatherLoop(cond);
+            }));
     }
 
     private void showApps() {
@@ -2586,8 +2882,22 @@ public class AvanHomeActivity extends Activity {
         if (apps.isEmpty()) line(c, "No launchable apps found.");
     }
 
+    /** "Lights warm" (v2.2): every room on (warm tiles), told to
+     *  the home server when set, then Lights opens showing it.
+     *  Sample-labelled in status when no server is connected. */
+    private void lightsWarm(boolean open) {
+        for (String room : new String[]{"Living room", "Bedroom",
+                "Kitchen", "TV backlight"})
+            lightState.put(room, true);
+        serverPost("/tv/lights", "{\"action\":\"warm\"}");
+        if (open) show("Lights");
+        status("Lights warm — all rooms on"
+                + (store.serverUrl().isEmpty()
+                        ? " (sample, no home server)" : ""));
+    }
     private void showLights() {
-        LinearLayout c = card("Lights" + (store.sampleData() ? " · sample" : ""));
+        LinearLayout c = card("Lights"
+                + (store.serverUrl().isEmpty() ? " · sample" : ""));
         line(c, "Real control runs through your home server → Home Assistant → Hue.");
         line(c, "Hue Sync: edge colours follow the picture; music mode pulses with songs (server-side).");
         String[] rooms = {"Living room", "Bedroom", "Kitchen", "TV backlight"};
@@ -2619,7 +2929,7 @@ public class AvanHomeActivity extends Activity {
     }
 
     private void showMusic() {
-        LinearLayout c = card("Music" + (store.sampleData() ? " · sample" : ""));
+        LinearLayout c = card("Music · sample"); // hardcoded: always labelled (v2.1)
         line(c, "Now playing (sample): Finding Her — Kushagra");
         line(c, "Speakers: TV · Living room · Bedroom (Music Assistant via home server)");
         LinearLayout r = rowOf(c);
@@ -2638,7 +2948,7 @@ public class AvanHomeActivity extends Activity {
     }
 
     private void showCricket() {
-        LinearLayout c = card("Cricket" + (store.sampleData() ? " · sample" : ""));
+        LinearLayout c = card("Cricket · sample"); // hardcoded: always labelled (v2.1)
         line(c, "IND 287/6 (50)  vs  AUS 254 all out — India won by 33 runs (sample)");
         line(c, "Live scorecard + ball-by-ball arrive from a free feed via the home server.");
         LinearLayout r = rowOf(c);
@@ -2649,7 +2959,7 @@ public class AvanHomeActivity extends Activity {
     }
 
     private void showNews() {
-        LinearLayout c = card("News" + (store.sampleData() ? " · sample" : ""));
+        LinearLayout c = card("News · sample"); // hardcoded: always labelled (v2.1)
         line(c, "• Sample headline one — replace with your feed.");
         line(c, "• Sample headline two — guests may see this screen.");
         line(c, "Private things (mail, money, health, address) never appear on TV.");
@@ -2716,10 +3026,13 @@ public class AvanHomeActivity extends Activity {
      *  screen, focus returns to the theme you just picked.
      *  Jarvis blue orb, no border — unchanged. */
     private void applyTheme(Theme t) {
+        // v2.2: capture focus BEFORE buildAppsDock/show rebuild
+        // (app tiles + chips/panels are recreated) so applying a
+        // theme never yanks focus to Home/first option.
+        final String[] homeTag = onHome() ? homeFocusTag() : null;
         theme = t;
         store.saveTheme(t.name);
-        for (View tv : utilityButtons)
-            ((TopIconView) tv).setThemeGradient(t.grade1, t.grade2, t.grade3, t.gradeInk);
+        // v2.2: top icons stay white in every theme (no recolour).
         refreshNavSelection();
         buildAppsDock(); // app tile accent ring follows theme
         // Side-panel titles take the new theme grading colour.
@@ -2730,6 +3043,8 @@ public class AvanHomeActivity extends Activity {
         }
         String stay = screen;
         show(stay); // rebuild current section/home with new theme
+        if (stay.equals("Home") && homeTag != null)
+            restoreHomeFocus(homeTag); // same chip/panel/tile spot
         status("Theme: " + t.name + " · wallpaper unchanged");
         if ("Themes".equals(stay)) {
             handler.post(() -> {
@@ -2817,9 +3132,11 @@ public class AvanHomeActivity extends Activity {
         LinearLayout c = card("Wallpaper + Theme");
         // Theme selection lives here (MAYUR 2026-12-23): top-right
         // Wallpaper icon -> Wallpaper choices + Theme choices.
-        LinearLayout tr = rowOf(c);
-        tr.addView(button("\u25CF Theme: " + theme.name + " — change theme",
-                v -> show("Themes")));
+        if (!guest) { // guests cannot change theme either (v2.1)
+            LinearLayout tr = rowOf(c);
+            tr.addView(button("\u25CF Theme: " + theme.name + " — change theme",
+                    v -> show("Themes")));
+        }
         line(c, "Wallpaper — changes every 30 min");
         java.util.List<String> files = wallpaper.files();
         if (files.isEmpty()) line(c, "No wallpaper assets in this build yet — upload the 8K parts.");
@@ -2837,8 +3154,10 @@ public class AvanHomeActivity extends Activity {
             TextView mark = text(idx == cur ? "\u2713" : "", 26, 0xFF7CFFB2);
             mark.setGravity(Gravity.TOP | Gravity.END);
             tile.addView(mark, new FrameLayout.LayoutParams(-1, -2));
-            String num = path.substring(path.lastIndexOf('-') + 1).replace(".jpg", "");
-            TextView lab = text("#" + num, 14, Color.WHITE);
+            boolean custom = path.startsWith("custom:");
+            String num = custom ? "Custom"
+                    : path.substring(path.lastIndexOf('-') + 1).replace(".jpg", "");
+            TextView lab = text(custom ? num : "#" + num, 14, Color.WHITE);
             lab.setGravity(Gravity.BOTTOM | Gravity.START);
             tile.addView(lab, new FrameLayout.LayoutParams(-1, -1));
             tile.setFocusable(true); tile.setClickable(true);
@@ -2873,7 +3192,8 @@ public class AvanHomeActivity extends Activity {
                     android.graphics.BitmapFactory.Options bounds =
                             new android.graphics.BitmapFactory.Options();
                     bounds.inJustDecodeBounds = true; bounds.inScaled = false;
-                    try (java.io.InputStream in = getAssets().open(path)) {
+                    try (java.io.InputStream in = openWallpaperThumb(path)) {
+                        if (in == null) return;
                         android.graphics.BitmapFactory.decodeStream(in, null, bounds);
                     }
                     int sample = 1;
@@ -2884,7 +3204,8 @@ public class AvanHomeActivity extends Activity {
                     o.inSampleSize = sample; o.inScaled = false;
                     o.inPreferredConfig = android.graphics.Bitmap.Config.RGB_565;
                     android.graphics.Bitmap bmp;
-                    try (java.io.InputStream in = getAssets().open(path)) {
+                    try (java.io.InputStream in = openWallpaperThumb(path)) {
+                        if (in == null) return;
                         bmp = android.graphics.BitmapFactory.decodeStream(in, null, o);
                     }
                     if (bmp == null) return;
@@ -2897,43 +3218,102 @@ public class AvanHomeActivity extends Activity {
             });
         }
         LinearLayout r = rowOf(c);
-        r.addView(button("\uFF0B Add", v -> {
-            try {
-                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                i.setType("image/*");
-                i.addCategory(Intent.CATEGORY_OPENABLE);
-                startActivityForResult(i, 77);
-            } catch (Exception e) { status("No file picker on this TV."); }
-        }));
-        r.addView(button("\u2715 Delete current", v -> {
-            if (cur < 0 || cur >= files.size()) return;
-            java.util.Set<String> hid = new HashSet<>(getSharedPreferences("wallpaper", 0)
-                    .getStringSet("hidden", new HashSet<>()));
-            hid.add(files.get(cur));
-            getSharedPreferences("wallpaper", 0).edit().putStringSet("hidden", hid).apply();
-            wallpaper.reload();
-            status("Wallpaper removed from carousel (asset stays in app).");
-            show("Wallpaper");
-        }));
+        // v2.1: guests can view/next wallpapers but cannot Add,
+        // Delete or Restore — those change the owner's carousel.
+        if (!guest) {
+            r.addView(button("\uFF0B Add", v -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    i.setType("image/*");
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                    startActivityForResult(i, 77);
+                } catch (Exception e) { status("No file picker on this TV."); }
+            }));
+            r.addView(button("\u2715 Delete current", v -> {
+                if (cur < 0 || cur >= files.size()) return;
+                // Last-wallpaper guard: never empty the carousel.
+                if (files.size() <= 1) {
+                    status("Last wallpaper — cannot delete it.");
+                    return;
+                }
+                String gone = files.get(cur);
+                if (gone.startsWith("custom:")) {
+                    // Deleting the custom image removes it for real
+                    // and releases its persisted read permission.
+                    try {
+                        getContentResolver().releasePersistableUriPermission(
+                                Uri.parse(gone.substring(7)),
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    } catch (Exception ignore) {}
+                    getSharedPreferences("wallpaper", 0).edit()
+                            .remove("custom_uri").apply();
+                    wallpaper.reload();
+                    status("Custom wallpaper removed.");
+                } else {
+                    java.util.Set<String> hid = new HashSet<>(
+                            getSharedPreferences("wallpaper", 0)
+                                    .getStringSet("hidden", new HashSet<>()));
+                    hid.add(gone);
+                    getSharedPreferences("wallpaper", 0).edit()
+                            .putStringSet("hidden", hid).apply();
+                    wallpaper.reload();
+                    status("Wallpaper removed from carousel (Restore brings it back).");
+                }
+                show("Wallpaper");
+            }));
+            // Restore: deleted built-ins were gone forever before.
+            java.util.Set<String> hidNow = getSharedPreferences("wallpaper", 0)
+                    .getStringSet("hidden", new HashSet<>());
+            if (!hidNow.isEmpty())
+                r.addView(button("Restore deleted (" + hidNow.size() + ")", v -> {
+                    getSharedPreferences("wallpaper", 0).edit()
+                            .remove("hidden").apply();
+                    wallpaper.reload();
+                    status("Deleted wallpapers restored.");
+                    show("Wallpaper");
+                }));
+        }
         r.addView(button("Next wallpaper", v -> { wallpaper.next(); show("Wallpaper"); }));
         r.addView(button("Close", v -> show("Home")));
+    }
+
+    private java.io.InputStream openWallpaperThumb(String path) throws Exception {
+        if (path.startsWith("custom:"))
+            return getContentResolver().openInputStream(
+                    Uri.parse(path.substring(7)));
+        return getAssets().open(path);
     }
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (req == 77 && res == RESULT_OK && data != null && data.getData() != null) {
+            if (guest) { // guests cannot add wallpapers (v2.1)
+                status("Guests cannot add wallpapers.");
+                return;
+            }
             try {
                 getContentResolver().takePersistableUriPermission(data.getData(),
                         Intent.FLAG_GRANT_READ_URI_PERMISSION);
             } catch (Exception ignore) {}
             getSharedPreferences("wallpaper", 0).edit()
                     .putString("custom_uri", data.getData().toString()).apply();
-            status("Wallpaper added — saved on TV. Carousel keeps rotating the built-in set.");
+            // v2.1: the picked image actually joins + shows in the
+            // carousel now (before it was saved and never displayed).
+            wallpaper.reload();
+            java.util.List<String> now = wallpaper.files();
+            int idx = now.indexOf("custom:" + data.getData().toString());
+            if (idx >= 0) wallpaper.select(idx);
+            show("Wallpaper");
+            status("Wallpaper added and showing — it stays in the carousel.");
         }
         if (req == REQ_HOME_ROLE) {
             status(isDefaultLauncher()
-                    ? "Default launcher ON — TV power-on and Home button open this."
-                    : "Not set yet — Settings > Default launcher to try again.");
+                    ? "Default launcher ON (locked) — Home opens this. "
+                            + "Tap Default launcher settings to unlock/reverse."
+                    : "TV launcher kept — tap Set as default launcher "
+                            + "any time to lock Home to this.");
             show("Home");
         }
     }
@@ -2952,29 +3332,67 @@ public class AvanHomeActivity extends Activity {
                 ? "\u2302 Default launcher: ON" : "\u2302 Set as default launcher (power-on)",
                 v -> requestDefaultLauncher()));
         dr.addView(button("Allow calendar (Today)", v -> requestCalendar()));
-        line(c, "Default launcher: tap the button, TV asks once, tap yes. "
-                + "After that TV power on/off and the Home button open this "
-                + "launcher. Some TVs also need Settings > Apps > Default "
-                + "apps > Home app. Full steps: DEFAULT-LAUNCHER.txt in the zip.");
+        line(c, "Default launcher (reversible lock/unlock): tap the "
+                + "button and choose MS TV Launcher to lock Home/power-on "
+                + "to this launcher, or choose the TV's own launcher to "
+                + "unlock and go back. Change any time in TV Settings > "
+                + "Apps > Default apps > Home app — nothing is permanent.");
         EditText n1 = field(c, "Name 1", store.name1(), false);
         EditText n2 = field(c, "Name 2 (optional)", store.name2(), false);
         CheckBox h1 = new CheckBox(this); h1.setText("Name 1 is home"); styleCheck(h1);
         h1.setChecked(store.home1()); c.addView(h1);
         CheckBox h2 = new CheckBox(this); h2.setText("Name 2 is home"); styleCheck(h2);
         h2.setChecked(store.home2()); c.addView(h2);
-        CheckBox sample = new CheckBox(this); sample.setText("Sample-data mode"); styleCheck(sample); sample.setChecked(store.sampleData()); c.addView(sample);
+        CheckBox sample = new CheckBox(this); sample.setText("Sample-data mode (sample labels always shown)"); styleCheck(sample); sample.setChecked(store.sampleData()); c.addView(sample);
         EditText server = field(c, "Home server URL https:// only (blank = sample)", store.serverUrl(), false);
         EditText key = field(c, "Revocable TV key (never a Home Assistant token)", store.tvKey(), true);
         EditText pin = field(c, store.hasPin() ? "New guest/household PIN (blank = keep)" : "Set guest/household PIN", "", true);
         pin.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         LinearLayout r = rowOf(c);
         r.addView(button("Save", v -> {
+            // v2.2: validate BEFORE saving. An invalid server URL
+            // used to be silently dropped (erasing the old one)
+            // and a short PIN silently ignored, both under a
+            // cheerful "Saved." — now nothing saves and the bad
+            // field is named + focused.
+            String url = server.getText().toString().trim();
+            while (url.endsWith("/")) url = url.substring(0, url.length() - 1);
+            if (!url.isEmpty() && !HomeStore.validServerUrl(url)) {
+                status("Not saved: home server URL must be "
+                        + "https://host (no password/query), "
+                        + "or blank for sample.");
+                focusView(server);
+                return;
+            }
+            String newPin = pin.getText().toString().trim();
+            if (!newPin.isEmpty() && !newPin.matches("\\d{4,12}")) {
+                status("Not saved: PIN must be 4-12 digits "
+                        + "(blank keeps the current PIN).");
+                focusView(pin);
+                return;
+            }
             store.save(n1.getText().toString(), n2.getText().toString(),
                     h1.isChecked(), h2.isChecked(), sample.isChecked(),
-                    server.getText().toString(), key.getText().toString());
-            if (pin.getText().length() >= 4) store.setPin(pin.getText().toString());
-            status("Saved. Greeting: " + store.greetingName());
-            show("Home");
+                    url, key.getText().toString());
+            if (!newPin.isEmpty()) store.setPin(newPin);
+            // v2.1: who's-home updates guest mode LIVE. Nobody home
+            // turns guest on now (not only after a restart) — but
+            // only with a PIN set, else we would trap the owner.
+            // Someone home keeps/returns the launcher out of guest.
+            // (Settings is unreachable in guest mode, so this can
+            // never be used to escape guest mode without the PIN.)
+            if (store.nobodyHome()) {
+                if (setGuest(true)) {
+                    show("Home");
+                    status("Saved. Nobody home — guest mode on.");
+                } else {
+                    show("Home"); // setGuest status: set PIN first
+                }
+            } else {
+                if (guest) setGuest(false);
+                status("Saved. Greeting: " + store.greetingName());
+                show("Home");
+            }
         }));
     }
 
@@ -3060,22 +3478,50 @@ public class AvanHomeActivity extends Activity {
         r.addView(button("Back home", v -> show("Home")));
     }
 
+    /** Turn guest mode on/off + persist (v2.1). Guest ON requires a
+     *  household PIN to leave it again — without one we refuse and
+     *  say set a PIN first, instead of trapping the owner. Returns
+     *  whether guest mode is now in the requested state. */
+    private boolean setGuest(boolean on) {
+        if (on && !store.hasPin()) {
+            status("Set a household PIN in Settings first — guest mode not turned on.");
+            return false;
+        }
+        guest = on;
+        store.setGuestOn(on);
+        buildNav();
+        return true;
+    }
+
     private void showGuest() {
         LinearLayout c = card(guest ? "Guest mode is ON" : "Guest mode");
         line(c, "Guests get apps, casting, cricket, news. No names, calendar, lights, or Jarvis control.");
         line(c, "One-time guest PINs are approved on the owner's phone via the home server (planned).");
+        if (!guest && !store.hasPin())
+            line(c, "Set a household PIN in Settings first — guest mode "
+                    + "needs a PIN so you can unlock it again.");
         EditText pin = field(c, "Household PIN", "", true);
         pin.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         LinearLayout r = rowOf(c);
         r.addView(button(guest ? "I live here — unlock" : "Turn guest mode on", v -> {
-            if (!guest) { guest = true; buildNav(); show("Home"); status("Guest mode on"); return; }
+            if (!guest) {
+                if (setGuest(true)) { show("Home"); status("Guest mode on"); }
+                return; // no PIN: status already says set one first
+            }
             if (System.currentTimeMillis() < pinLockUntil) { status("Locked — wait a few minutes."); return; }
             if (store.checkPin(pin.getText().toString())) {
-                guest = false; pinTries = 0; buildNav(); show("Home"); status("Welcome home");
+                pinTries = 0; pinLockUntil = 0;
+                store.savePinLock(0, 0); // lockout state persisted (v2.1)
+                setGuest(false); show("Home"); status("Welcome home");
             } else if (++pinTries >= 3) {
                 pinLockUntil = System.currentTimeMillis() + 5 * 60000;
-                pinTries = 0; status("Three wrong PINs — locked 5 minutes.");
-            } else status("Wrong PIN (" + pinTries + "/3)");
+                pinTries = 0;
+                store.savePinLock(pinTries, pinLockUntil);
+                status("Three wrong PINs — locked 5 minutes.");
+            } else {
+                store.savePinLock(pinTries, pinLockUntil);
+                status("Wrong PIN (" + pinTries + "/3)");
+            }
         }));
     }
 
@@ -3352,16 +3798,23 @@ public class AvanHomeActivity extends Activity {
     void handleCommand(String raw, String source) {
         if (raw != null && raw.length() > 300) raw = raw.substring(0, 300);
         String low = raw == null ? "" : raw.toLowerCase(Locale.ENGLISH);
+        // v2.1: "lights band karo" / "music band karo" / "guest mode
+        // band karo" are lights/music/guest commands, NOT Jarvis
+        // sleep. The old generic "band karo" sleep check ran first
+        // and swallowed them. Only a bare/assistant "band karo"
+        // sleeps Jarvis; the rest fall through to the parser.
+        boolean deviceBand = low.contains("light") || low.contains("music")
+                || low.contains("guest");
         // Sleep / off phrases (MAYUR 2026-12-21): "sleep", "don't
         // want", "not now", "off assistant", "stop", Hindi too.
-        if (low.contains("sleep") || low.contains("so jao")
+        if (!deviceBand && (low.contains("sleep") || low.contains("so jao")
                 || low.contains("don't want") || low.contains("dont want")
                 || low.contains("do not want") || low.contains("not now")
                 || low.contains("no thanks") || low.contains("off assistant")
                 || low.contains("assistant off") || low.contains("turn off assistant")
                 || low.contains("turn yourself off")
                 || low.trim().equals("stop") || low.contains("be quiet")
-                || low.contains("chup") || low.contains("band karo")) {
+                || low.contains("chup") || low.contains("band karo"))) {
             sleepAssistant(true);
             return;
         }
@@ -3374,13 +3827,30 @@ public class AvanHomeActivity extends Activity {
         }
         if (!assistantAwake) assistantAwake = true; // any real command wakes
         if (orb != null) orb.setSleeping(false);
+        if (guest && (low.contains("theme") || low.contains("source")
+                || low.contains("hdmi"))) {
+            reply("That is not available in guest mode.");
+            return;
+        }
         if (low.contains("theme")) {
             Theme t = Theme.match(low.replace("theme", "").replace("change", "")
                     .replace("to", "").replace("apply", "").trim());
             if (t != null) { reply("Theme: " + t.name); applyTheme(t); return; }
             show("Themes"); reply("Pick a theme."); return;
         }
-        if (low.contains("wallpaper")) { show("Wallpaper"); reply("Wallpaper."); return; }
+        if (low.contains("wallpaper")) {
+            // v2.2: "next wallpaper" advances (the generic check
+            // used to swallow it and only open the overlay, so the
+            // parser's WALLPAPER_NEXT never ran). Plain "wallpaper"
+            // still opens the picker.
+            if (low.contains("next") || low.contains("change")
+                    || low.contains("agla") || low.contains("badlo")) {
+                if (wallpaper != null) wallpaper.next();
+                if (screen.equals("Wallpaper")) show("Wallpaper");
+                reply("Next wallpaper.");
+            } else { show("Wallpaper"); reply("Wallpaper."); }
+            return;
+        }
         if (low.contains("source") || low.contains("hdmi")) { show("Input"); reply("Sources."); return; }
         VoiceCommandParser.Command c = VoiceCommandParser.parse(raw);
         // One shared memory: voice, text and chips all land in the same log.
@@ -3392,6 +3862,7 @@ public class AvanHomeActivity extends Activity {
                 || c.type == VoiceCommandParser.Type.HOUSE_CHECK
                 || c.type == VoiceCommandParser.Type.APPROVAL
                 || c.type == VoiceCommandParser.Type.BUILD_REQUEST
+                || c.type == VoiceCommandParser.Type.GOOD_NIGHT
                 || c.type == VoiceCommandParser.Type.MEMORY_ZOOM;
         if (guest && privateCmd) {
             reply("That is not available in guest mode.");
@@ -3501,6 +3972,7 @@ public class AvanHomeActivity extends Activity {
                 break;
             case LIGHTS:
                 if (guest) { reply("Lights are not available in guest mode."); break; }
+                if (c.target.equals("warm")) { lightsWarm(true); break; }
                 serverPost("/tv/lights", "{\"action\":\"" + c.target + "\"}");
                 show("Lights");
                 reply("Lights " + c.target + "."
@@ -3513,8 +3985,8 @@ public class AvanHomeActivity extends Activity {
                         : c.target.equals("pause") ? "Music paused." : "Next track.");
                 break;
             case GUEST_ON:
-                guest = true; buildNav(); show("Home");
-                reply("Guest mode on.");
+                if (setGuest(true)) { show("Home"); reply("Guest mode on."); }
+                else reply("Set a household PIN in Settings first.");
                 break;
             case GUEST_OFF:
                 show("Guest");
@@ -3773,6 +4245,20 @@ public class AvanHomeActivity extends Activity {
                 runHouseCheck(false);
             maybeMorningBrief();
             pollSideNote();
+            // v2.1: PIN screen never shows a dead PIN. While Remote/
+            // Checks is open, refresh it before the PIN expires
+            // (rotate + re-show inside the last 90 s) and whenever
+            // the PIN changed under it (pair/disconnect rotation).
+            if (screen.equals("Remote") || screen.equals("Checks")) {
+                long left = ControlServer.pinExpiresAt()
+                        - System.currentTimeMillis();
+                if (left < 90000) ControlServer.rotatePin();
+                else ControlServer.ensureFreshPin();
+                if (!ControlServer.PIN.equals(shownRemotePin)) {
+                    show(screen);
+                    status("New PIN ready above (valid 10 minutes).");
+                }
+            }
             handler.postDelayed(this, 60000);
         }
     };
@@ -3895,9 +4381,27 @@ public class AvanHomeActivity extends Activity {
         controlServer = new ControlServer(new ControlServer.Host() {
             @Override public String stateJson() { return controlStateJson(); }
             @Override public boolean apply(String path, JSONObject body) {
-                // UI work must run on the main thread; report accepted.
-                handler.post(() -> applyControl(path, body));
-                return true;
+                // v2.1: report the ACTUAL result, not "accepted".
+                // UI work runs on the main thread; the control-server
+                // worker waits (bounded) for its true/false, so the
+                // phone page can honestly say Done / TV said no.
+                if (Looper.myLooper() == Looper.getMainLooper())
+                    return applyControl(path, body);
+                final boolean[] result = {false};
+                final java.util.concurrent.CountDownLatch done =
+                        new java.util.concurrent.CountDownLatch(1);
+                handler.post(() -> {
+                    try { result[0] = applyControl(path, body); }
+                    catch (Throwable ignore) { result[0] = false; }
+                    done.countDown();
+                });
+                try {
+                    return done.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                            && result[0];
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
             }
             @Override public void onRemoteReset() {
                 // Phone disconnected: sessions cleared, PIN rotated.
@@ -3969,8 +4473,21 @@ public class AvanHomeActivity extends Activity {
         return Double.isNaN(v) ? 0 : Math.max(-200, Math.min(200, v));
     }
 
-    /** Apply one control-website action on the UI thread. */
-    private void applyControl(String path, JSONObject b) {
+    /** Apply one control-website action on the UI thread.
+     *  Returns the actual success (v2.1) — unknown/invalid/blocked
+     *  actions return false instead of a blanket "accepted".
+     *  Guest gate (v2.1): in guest mode the paired phone may only
+     *  use guest-safe actions (guest screens, music, next wallpaper,
+     *  navigation/volume/media remote keys, guest-on). Memory,
+     *  settings, theme, apps, Jarvis wake/auto, side note, lights,
+     *  commands, typed text, mouse and the remote mic are blocked.
+     *  State + disconnect are handled in ControlServer and stay
+     *  available (state is already guest-redacted). */
+    private boolean applyControl(String path, JSONObject b) {
+        if (guest && !guestControlAllowed(path, b)) {
+            status("Not available in guest mode (control website).");
+            return false;
+        }
         switch (path) {
             case "/api/note":
                 assistant.setSideNote(cap(b.optString("title", "Side note"), 80),
@@ -3980,104 +4497,189 @@ public class AvanHomeActivity extends Activity {
                                 System.currentTimeMillis() + 7L * 86400000));
                 if (screen.equals("Home")) updateSideNote();
                 status("Side note updated from control website.");
-                break;
+                return true;
             case "/api/note/clear":
                 assistant.clearSideNote();
                 if (screen.equals("Home")) updateSideNote();
-                break;
-            case "/api/command":
-                handleCommand(cap(b.optString("command", ""), 200), "text");
-                break;
+                return true;
+            case "/api/command": {
+                String cmd = cap(b.optString("command", ""), 200).trim();
+                if (cmd.isEmpty()) return false;
+                handleCommand(cmd, "text");
+                return true;
+            }
             case "/api/wallpaper/next":
-                if (wallpaper != null) wallpaper.next();
+                if (wallpaper == null || wallpaper.files().isEmpty()) return false;
+                wallpaper.next();
                 status("Next wallpaper (control website).");
-                break;
+                return true;
             case "/api/guest":
                 if (!b.optBoolean("on", true)) {
                     status("Guest mode off needs the household PIN on TV.");
-                    break;
+                    return false;
                 }
-                guest = true;
-                buildNav(); show("Home");
-                status("Guest mode " + (guest ? "on" : "off") + " (control website).");
-                break;
-            case "/api/lights":
-                serverPost("/tv/lights", "{\"action\":\""
-                        + whitelist(b.optString("action", ""),
-                                "on", "off", "dim", "bright") + "\"}");
+                if (!setGuest(true)) return false; // no PIN: set one first
+                show("Home");
+                status("Guest mode on (control website).");
+                return true;
+            case "/api/lights": {
+                String act = b.optString("action", "");
+                if (!act.equals("on") && !act.equals("off")
+                        && !act.equals("dim") && !act.equals("bright"))
+                    return false;
+                serverPost("/tv/lights", "{\"action\":\"" + act + "\"}");
                 show("Lights");
-                status("Lights " + b.optString("action", "") + " (control website).");
-                break;
-            case "/api/music":
-                serverPost("/tv/music", "{\"action\":\""
-                        + whitelist(b.optString("action", ""),
-                                "play", "pause", "next", "prev", "stop") + "\"}");
+                status("Lights " + act + " (control website).");
+                return true;
+            }
+            case "/api/music": {
+                String act = b.optString("action", "");
+                if (!act.equals("play") && !act.equals("pause")
+                        && !act.equals("next") && !act.equals("prev")
+                        && !act.equals("stop"))
+                    return false;
+                serverPost("/tv/music", "{\"action\":\"" + act + "\"}");
                 show("Music");
-                status("Music " + b.optString("action", "") + " (control website).");
-                break;
-            case "/api/screen":
-                show(whitelist(b.optString("screen", "Home"), "Home",
-                        "Jarvis", "Lights", "Media", "Music", "Cricket",
-                        "News", "More", "Settings", "Remote", "Themes",
-                        "Wallpaper", "Guest", "Memory", "Checks", "Day",
-                        "Brief", "Approvals", "Build", "Account", "Input"));
-                break;
-            case "/api/memory/add":
-                assistant.addMemory(whitelist(b.optString("kind", "fact"), "fact", "preference", "person", "task"), cap(b.optString("text", ""), 300));
+                status("Music " + act + " (control website).");
+                return true;
+            }
+            case "/api/screen": {
+                // v2.1: "Media Wall" (what control.html sends) was
+                // missing from this list, so Apps silently went Home.
+                String scr = b.optString("screen", "");
+                if (scr.equals("Media")) scr = "Media Wall";
+                String[] allowed = {"Home", "Jarvis", "Lights",
+                        "Media Wall", "Music", "Cricket", "News", "More",
+                        "Settings", "Remote", "Themes", "Wallpaper",
+                        "Guest", "Memory", "Checks", "Day", "Brief",
+                        "Approvals", "Build", "Account", "Input",
+                        "Display", "Apps"};
+                boolean ok = false;
+                for (String a : allowed) if (a.equals(scr)) ok = true;
+                if (!ok) return false;
+                show(scr);
+                return true;
+            }
+            case "/api/memory/add": {
+                // v2.1: "unfinished" (what control.html sends) was
+                // missing, so it silently saved as "fact".
+                String kind = b.optString("kind", "");
+                if (!kind.equals("fact") && !kind.equals("preference")
+                        && !kind.equals("unfinished"))
+                    return false;
+                String text = cap(b.optString("text", ""), 300).trim();
+                if (text.isEmpty()) return false;
+                assistant.addMemory(kind, text);
                 if (screen.equals("Memory")) show("Memory");
-                break;
-            case "/api/memory/delete":
-                assistant.deleteMemory(b.optInt("index", -1));
+                return true;
+            }
+            case "/api/memory/delete": {
+                int idx = b.optInt("index", -1);
+                if (idx < 0 || idx >= assistant.memory().size()) return false;
+                assistant.deleteMemory(idx);
                 if (screen.equals("Memory")) show("Memory");
-                break;
-            case "/api/settings":
-                if (b.has("language")) assistant.setLanguage(whitelist(b.optString("language"), "auto", "en", "hi", "hinglish"));
-                if (b.has("briefEnabled") || b.has("briefTime"))
-                    assistant.saveBrief(b.optBoolean("briefEnabled", assistant.briefEnabled()),
+                return true;
+            }
+            case "/api/settings": {
+                boolean any = false;
+                if (b.has("language")) {
+                    assistant.setLanguage(whitelist(b.optString("language"),
+                            "auto", "en", "hi", "hinglish"));
+                    any = true;
+                }
+                if (b.has("briefEnabled") || b.has("briefTime")) {
+                    assistant.saveBrief(
+                            b.optBoolean("briefEnabled", assistant.briefEnabled()),
                             b.optString("briefTime", "").matches("([01]\\d|2[0-3]):[0-5]\\d")
                                     ? b.optString("briefTime") : assistant.briefTime());
-                if (b.has("checksEnabled"))
+                    any = true;
+                }
+                if (b.has("checksEnabled")) {
                     assistant.saveChecks(b.optBoolean("checksEnabled"),
                             b.optBoolean("doors", assistant.checkDoors()),
                             b.optBoolean("leaks", assistant.checkLeaks()),
                             b.optBoolean("internet", assistant.checkInternet()));
-                status("Settings updated from control website.");
-                break;
+                    any = true;
+                }
+                if (any) status("Settings updated from control website.");
+                return any;
+            }
             case "/api/remote":
-                remoteKey(b.optString("key", ""));
-                break;
+                return remoteKey(b.optString("key", ""));
             case "/api/text":
-                remoteText(cap(b.optString("text", ""), 500), b.optBoolean("submit", false));
-                break;
+                return remoteText(cap(b.optString("text", ""), 500),
+                        b.optBoolean("submit", false));
             case "/api/mouse":
-                remoteMouse(clamp(b.optDouble("dx", 0)), clamp(b.optDouble("dy", 0)),
+                return remoteMouse(clamp(b.optDouble("dx", 0)),
+                        clamp(b.optDouble("dy", 0)),
                         b.optBoolean("click", false));
-                break;
             case "/api/assistant":
                 // Website Jarvis control: wake / sleep / ask / auto-on-open.
                 switch (b.optString("action", "")) {
-                    case "wake": case "ask": wakeAssistant(true); break;
-                    case "sleep": case "off": sleepAssistant(true); break;
+                    case "wake": case "ask": wakeAssistant(true); return !guest;
+                    case "sleep": case "off": sleepAssistant(true); return true;
                     case "auto_on":
                         assistant.setAutoAssistant(true);
                         status("Jarvis will auto-ask when the launcher opens.");
-                        break;
+                        return true;
                     case "auto_off":
                         assistant.setAutoAssistant(false);
                         status("Jarvis auto-ask on open is off.");
-                        break;
-                    default: status("Assistant: " + b.optString("action", ""));
+                        return true;
+                    default: return false;
                 }
-                break;
-            case "/api/theme":
+            case "/api/theme": {
                 Theme wt = Theme.match(b.optString("theme", ""));
-                if (wt != null) applyTheme(wt);
-                break;
-            case "/api/app":
-                handleCommand("open " + cap(b.optString("app", ""), 60), "text");
-                break;
+                if (wt == null) return false;
+                applyTheme(wt);
+                return true;
+            }
+            case "/api/app": {
+                String app = cap(b.optString("app", ""), 60).trim();
+                if (app.isEmpty()) return false;
+                handleCommand("open " + app, "text");
+                return true;
+            }
             default:
                 status("Unknown control action: " + path);
+                return false;
+        }
+    }
+
+    /** Guest-safe control-website actions (v2.1 allowlist). */
+    private boolean guestControlAllowed(String path, JSONObject b) {
+        switch (path) {
+            case "/api/guest":
+                return b.optBoolean("on", true); // on only, never off
+            case "/api/music":
+            case "/api/wallpaper/next":
+                return true;
+            case "/api/screen": {
+                String scr = b.optString("screen", "");
+                if (scr.equals("Media")) scr = "Media Wall";
+                return scr.equals("Home") || scr.equals("Media Wall")
+                        || scr.equals("Music") || scr.equals("Cricket")
+                        || scr.equals("News") || scr.equals("Guest")
+                        || scr.equals("Input") || scr.equals("Account")
+                        || scr.equals("Wallpaper") || scr.equals("Display");
+            }
+            case "/api/remote": {
+                // Navigation/volume/media only: no mic, no number
+                // keys (could type the household PIN), no menu.
+                String k = b.optString("key", "");
+                return k.equals("up") || k.equals("down")
+                        || k.equals("left") || k.equals("right")
+                        || k.equals("ok") || k.equals("back")
+                        || k.equals("home") || k.equals("volup")
+                        || k.equals("voldown") || k.equals("mute")
+                        || k.equals("playpause") || k.equals("next")
+                        || k.equals("prev") || k.equals("stop")
+                        || k.equals("rewind") || k.equals("ff")
+                        || k.equals("wallpaper");
+            }
+            default:
+                return false; // note/command/lights/memory/settings/
+                              // text/mouse/assistant/theme/app blocked
         }
     }
 
@@ -4086,7 +4688,7 @@ public class AvanHomeActivity extends Activity {
      *  system-wide via AudioManager; Home opens the launcher. Keys
      *  inside OTHER apps need an Accessibility service (roadmap) —
      *  Android does not let a launcher inject keys into other apps. */
-    private void remoteKey(String key) {
+    private boolean remoteKey(String key) {
         AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         switch (key) {
             case "up": injectKey(KeyEvent.KEYCODE_DPAD_UP); break;
@@ -4117,15 +4719,19 @@ public class AvanHomeActivity extends Activity {
             case "stop": mediaKey(KeyEvent.KEYCODE_MEDIA_STOP); break;
             case "rewind": mediaKey(KeyEvent.KEYCODE_MEDIA_REWIND); break;
             case "ff": mediaKey(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD); break;
-            case "mic": startListening(); break;
+            case "mic":
+                if (guest) return false; // remote mic blocked in guest
+                startListening(); break;
             case "wallpaper":
                 if (wallpaper != null) wallpaper.next();
                 break;
             default:
-                if (key.startsWith("num") && key.length() == 4)
+                if (key.startsWith("num") && key.length() == 4
+                        && Character.isDigit(key.charAt(3)))
                     injectKey(KeyEvent.KEYCODE_0 + (key.charAt(3) - '0'));
-                else status("Remote key: " + key);
+                else { status("Remote key: " + key); return false; }
         }
+        return true;
     }
     private void injectKey(int code) {
         long now = SystemClock.uptimeMillis();
@@ -4141,7 +4747,7 @@ public class AvanHomeActivity extends Activity {
     }
     /** Keyboard from phone/PC: types into the focused field on TV;
      *  if no field is focused, copies to TV clipboard + shows text. */
-    private void remoteText(String text, boolean submit) {
+    private boolean remoteText(String text, boolean submit) {
         View f = getCurrentFocus();
         if (f instanceof EditText) {
             EditText e = (EditText) f;
@@ -4149,15 +4755,16 @@ public class AvanHomeActivity extends Activity {
             e.getText().insert(at, text);
             if (submit) injectKey(KeyEvent.KEYCODE_ENTER);
             status("Typed from remote.");
-        } else {
-            // v1.5: never park remote text in the shared clipboard or
-            // echo it on screen (could be a password typed on phone).
-            status("Tap a text field on TV first, then send text.");
+            return true;
         }
+        // v1.5: never park remote text in the shared clipboard or
+        // echo it on screen (could be a password typed on phone).
+        status("Tap a text field on TV first, then send text.");
+        return false;
     }
     /** Touchpad mouse: move cursor, click = tap at cursor (launcher). */
-    private void remoteMouse(double dx, double dy, boolean click) {
-        if (remoteCursor == null) return;
+    private boolean remoteMouse(double dx, double dy, boolean click) {
+        if (remoteCursor == null) return false;
         View root = remoteCursor.getParent() instanceof View
                 ? (View) remoteCursor.getParent() : null;
         int w = root != null ? root.getWidth() : 1920;
@@ -4175,6 +4782,7 @@ public class AvanHomeActivity extends Activity {
                     MotionEvent.ACTION_UP, cursorX, cursorY, 0));
             status("Remote click.");
         }
+        return true;
     }
 
     private void status(String s) { statusLine.setText(s); }

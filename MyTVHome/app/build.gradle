@@ -6,10 +6,14 @@ android {
     compileSdk 34
     defaultConfig {
         applicationId "com.mytvhome"
-        minSdk 21
+        // v2.1: accurate floor. The code uses API 23/24 APIs
+        // (KeyGenParameterSpec AES-GCM keystore, getActiveNetwork /
+        // NetworkCapabilities, Map.getOrDefault) — minSdk 21 claimed
+        // Android 5 support the app could not actually run on.
+        minSdk 24
         targetSdk 34
-        versionCode 11
-        versionName "2.0"
+        versionCode 14
+        versionName "2.3"
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

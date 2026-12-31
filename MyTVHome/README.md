@@ -2,7 +2,7 @@
 
 **A production-style Android TV home screen — stunning wallpaper, Jarvis voice assistant, live home panels, and 25 themes including Gradient Pink-Orange and Arc Orange.**
 
-Built by [Mayur Samak](https://github.com/MayurSamak) · Package `com.mytvhome` · Version 2.0
+Built by [Mayur Samak](https://github.com/MayurSamak) · Package `com.mytvhome` · Version 2.3
 
 [![Build APK](https://github.com/MayurSamak/TV-Launcher/actions/workflows/build.yml/badge.svg)](https://github.com/MayurSamak/TV-Launcher/actions/workflows/build.yml)
 [![Latest Release](https://img.shields.io/github/v/release/MayurSamak/TV-Launcher?label=latest%20APK)](https://github.com/MayurSamak/TV-Launcher/releases/latest)
@@ -15,9 +15,9 @@ Built by [Mayur Samak](https://github.com/MayurSamak) · Package `com.mytvhome` 
 
 ---
 
-![Latest build — v2.0](docs/latest.jpg)
+![Latest screenshot — v2.3 Home, Today + Live Side Note + Home Now](docs/latest.jpg)
 
-*Latest build — v2.0 (2026-12-31): glossy glass section options (white focused row) + every option reachable, all 4 in a row*
+*Latest screenshot — v2.3 Home (2026-12-31): TODAY (left) + LIVE SIDE NOTE below it above the big app tiles + HOME NOW (right), big real TV app tiles, Set as default launcher reachable, top Settings icon focused white/bold.*
 
 ## Contents
 
@@ -64,29 +64,29 @@ After that, power-on and the Home button open this launcher every time.
 ## Highlights
 
 - **Lightweight by design** — plain Java, source about 1.3 MB, only one library dependency (ZXing, for the QR code), release build minified + resources shrunk, no heavy framework. Wallpaper is decoded on a background thread, sampled to the TV's real resolution and capped (not oversized 8K bitmaps in memory), thumbnails decode one-by-one, no invisible 60 fps layers, cached installed-app list, single-drawable glass with no heavy shadows. Most of the APK size is the bundled wallpapers, not the code.
-- **Auto-fit size** — layout scales to the real screen, so nothing is half-cut on 720p, 1080p or 4K TVs of any size. Android 5.0+ (minSdk 21).
+- **Auto-fit size** — layout scales to the real screen, so nothing is half-cut on 720p, 1080p or 4K TVs of any size. Android 7.0+ (minSdk 24 — the accurate floor for the APIs used).
 - **Full wallpaper, transparent glass** — wallpaper neat edge-to-edge full screen; Today, Live Side Note and Home Now are transparent glass with **no white border**, so the wallpaper shows through every section. No glass bar behind the top row, app row or dock.
 - **18 wallpapers** with a 30-minute carousel, crossfade and shuffle. Each wallpaper is centre-cropped and decoded exactly to the TV resolution — full screen, no stretch, no bars, no half image.
 - **25 production themes** — Gradient Pink-Orange, Aura, Glass, Redpill, Flower Lotus, Redblood, Ocean, Sunset, Mint, Gold, Midnight, Floora, Pinkblossom, Graphite, Neon, Aurora, Sakura, Arc Orange, Lava, Ice, Forest, Royal Purple, Cyberpunk, Minimal White, Cinematic Black.
   - Panels stay neutral transparent glass — no colour wash over the wallpaper.
   - Colour lives on the selected dock pill, the **Set as default launcher** oval button and panel-title accents. Gradient Pink-Orange grading: light pink `#F58C9D` → coral-red `#F26060` → orange `#F78E3B`.
-  - Top icons stay neutral white when not focused; the focused top icon becomes a theme-gradient disc. Jarvis orb stays fixed blue, with no border/frame.
+  - Top icons are white in every theme — theme colour never touches them; the focused top icon is a bold white disc with a dark glyph (v2.2). Jarvis orb stays fixed blue, with no border/frame.
   - **Changing theme keeps your wallpaper** — the theme applies in place with no screen restart, so the same wallpaper, same screen and your place in the list stay. Theme choice and a manually chosen wallpaper are saved on the TV and survive restart.
-- **Top 5 icons** — Monitor · Input · Wallpaper · Theme · Settings: neat, same size, centred in their circles, straight line over Home Now, labels aligned. Each opens instantly as a popup overlay with an ✕ close button; Back also closes. No glass behind them.
-- **Apps — only "+" to start** — no pre-set app row. The row starts with a single separate **+ Add app** tile. Tap it to pick from your installed TV apps; added apps show their **real original icons**, launch the real app, stay in the order you added them, and long-press removes one. App tiles are separate with gaps — no tab/bar behind them.
+- **Top 5 icons** — Monitor · Input · Wallpaper · Theme · Settings: neat, same size, centred in their circles, straight line over Home Now, labels aligned, white/bold highlight only (no theme colour). Each opens one full section; Back/✕ returns Home. No glass behind them.
+- **Apps — only "+" to start, BIG tiles** — no pre-set app row. The row starts with a single separate **+ Add app** tile, same big size (168×116dp, 72dp icon) as added apps. Tap it to pick from your installed TV apps; added apps show their **real original icons** big, launch the real app, and stay in the order you added them. Remove one in **+ Add app** (tap the pinned app again) — hold-OK is Jarvis only and never deletes an app (v2.2). App tiles are separate with gaps — no tab/bar behind them.
 - **One combined oval dock** — Home · Jarvis · Lights · Media · Music · Cricket · News · More · Settings in a single oval capsule on the wallpaper, with a clear gap between options so pills never touch or overlap. Big readable labels with full-size drawn vector icons (visible on every TV font).
 - **Icon pack everywhere** — every option has its own proper vector icon: dock, More, Settings, Jarvis suggestion chips, section buttons, Lights/Input tiles and Add-app. No blank/clipped icons and no text-only options where an icon belongs.
 - **Explicit D-pad focus, clearly highlighted** — Left/Right moves in order and stops at the ends (no wrap, no jump back to Home): dock Home → Jarvis → Lights → … → Settings. Inside a section, Left/Right steps through every option in row order (Right on the 4th card goes to the next row, so all 4 are reachable), Up/Down goes to the nearest column, and the panel scrolls to follow focus; Down from a section lands on that screen's dock tab, Up from the dock returns into the section, and Back returns Home. The option you are about to click is unmistakable: on Home a **theme-gradient pill in the exact shape of the option** (true oval in the dock); inside sections a **white glossy row/card with black text and a theme-colour edge**, like a real TV Inputs dropdown. Changing theme recolours the highlighted option to that theme — there is never confusion about where you are.
 - **Glossy glass section options** — every option inside every section (Wallpaper, Input, Theme, Settings, Add App, More, Lights, Jarvis…) is dark grey glossy glass with a top shine, subtle border and white text/icons; the focused option is a white glossy row with black text/icon and only a theme-colour edge. Home screen and layout unchanged.
-- **Section panel like a real TV menu** — opening any section (Apps, Theme, Wallpaper, Settings, …) shows one solid dark rounded panel only; the home screen is not seen behind it. Options inside are equal dark cards/buttons with a clear gap (16dp in Apps), real app icons and names, so the section reads like a TV Inputs/App-library menu.
+- **One full section only (v2.2)** — clicking any option opens ONE full section: no inner card/tab, no double panel, no header/dock tab around it; Back/Close returns Home. Options inside are equal dark cards/buttons with a clear gap (16dp in Apps), real app icons and names.
 - **No overlap** — Jarvis suggestion chips have a clear 16dp gap and dock pills a clear 10dp gap, with no focus enlargement, so neighbouring options never touch.
-- **Jarvis OFF by default** — no auto-ask, no wake listening at start. Jarvis activates only on **hold-OK (600 ms)**, the remote mic key, the Jarvis tab mic, or the phone/PC control website. On app open it only speaks the greeting: *"Hey, User. Welcome to Launcher!"*
+- **Jarvis OFF by default** — no wake listening at start, and auto-ask is off unless you turn it on from the control website (then it is honoured on the next launcher open). Jarvis activates on **hold-OK (600 ms)**, the remote mic key, the Jarvis tab mic, or the phone/PC control website. On app open it only speaks the greeting: *"Hey, User. Welcome to Launcher!"*
 - **Opening splash + new icon** — the yellow Need for Speed car photo shows immediately when the app opens and fades after about 2.2 s (any key/tap skips); after that, only the wallpaper carousel. New red/blue app icon, round/adaptive icon and TV banner.
 - **Lightweight transitions** — 200–240 ms fade/rise/scale for popups, tabs and returning Home; hardware transforms only, no heavy blur, so low-end TVs stay smooth.
-- **Live side note** — live panel on Home, controlled from phone/PC through the built-in control website.
+- **Live side note — always on Home (v2.3)** — LIVE SIDE NOTE card below TODAY, above the app tiles, controlled from phone/PC through the built-in control website. With no note set it shows "No note yet — Add a note from phone / PC control" instead of disappearing; guest mode shows no private note text.
 - **Real Home Now + Today** — real network, device, storage, RAM, clock and calendar. **Real weather** from Open-Meteo (Sirsi): fetched on open, refreshed every 30 minutes, cached and shown instantly; only a never-loaded offline state is labelled offline. No fake numbers, no "SAMPLE" on real data.
 - **Music / Cricket / News work** — real buttons: Open Spotify, Music on YouTube, Cricket live/highlights on YouTube, News live/top news on YouTube. Lights and live scores/headlines stay sample-labelled until a home server is connected.
-- **Guest mode** — apps, casting, cricket, and news only. Nothing private.
+- **Guest mode** — apps, casting, cricket, and news only. Nothing private. Guest mode and the wrong-PIN lockout persist across restart/recreate, guest-on needs a household PIN set first (no trap), and the phone control page is guest-gated too.
 - **Default launcher** — HOME role request + boot receiver, so the TV returns home on power-on.
 
 ---
@@ -106,9 +106,17 @@ After that, power-on and the Home button open this launcher every time.
 
 ## Screenshots
 
-![Latest build — v2.0](docs/latest.jpg)
+![Latest screenshot — v2.3 Home, Today + Live Side Note + Home Now](docs/latest.jpg)
 
-**Latest build — v2.0 (2026-12-31)** — Add App glossy glass cards, 4th card focused white; Right moves 1 → 2 → 3 → 4, no sliding behind.
+**Latest screenshot — v2.3 Home (2026-12-31)** — TODAY + LIVE SIDE NOTE (below Today, above apps) + HOME NOW all visible, big real TV app tiles, Set as default launcher reachable, top Settings icon white/bold.
+
+![Full section — Add App](docs/full-section.jpg)
+
+**One full section (v2.2)** — clicked option opens one full section only: no inner tab, no double panel, no dock/header tab.
+
+![Default launcher choice](docs/default-launcher.jpg)
+
+**Default launcher lock/unlock (v2.2)** — choose MS TV Launcher to lock Home to it, or the TV launcher to unlock/reverse. System chooser look varies by TV.
 
 ![Input glossy glass](docs/input-glossy.jpg)
 
@@ -152,7 +160,7 @@ After that, power-on and the Home button open this launcher every time.
 
 ## Jarvis Voice Commands
 
-Jarvis is **OFF at start** — no auto-ask and no wake listening. Activate it with **hold-OK (600 ms)**, the remote mic key, the Jarvis tab mic, or the phone/PC control website, then speak or type. On app open Jarvis only speaks the greeting *"Hey, User. Welcome to Launcher!"* Examples:
+Jarvis is **OFF at start** by default — no wake listening, and auto-ask only if you turned it on from the control website (honoured on the next open). "Lights band karo" turns lights off; it does not put Jarvis to sleep. Activate it with **hold-OK (600 ms)**, the remote mic key, the Jarvis tab mic, or the phone/PC control website, then speak or type. On app open Jarvis only speaks the greeting *"Hey, User. Welcome to Launcher!"* Examples:
 
 | Say | What happens |
 |---|---|
@@ -192,7 +200,7 @@ Smart-home control, live calendar/email/car/investment feeds, presence, phone ap
 
 - **Weather** — live Open-Meteo data for Sirsi (temperature, feels-like, humidity, wind).
 - **Calendar** — real Android Calendar events after one in-app permission tap. No events means "No events today".
-- **Home Now** — real Wi-Fi/Ethernet state and link speed, TV IP, device model, Android version, uptime, free storage and RAM, installed TV-apps count, current wallpaper number.
+- **Home Now** — real Wi-Fi/Ethernet state and link speed, device model, Android version, uptime, free storage and RAM, installed TV-apps count, current wallpaper number. No TV IP / control address on Home (guest or normal) — that lives only in Settings → Phone Remote.
 - **Inputs** — real TV inputs from `TvInputManager` when the TV exposes them; otherwise a labelled sample list. Some TVs only switch source from their own Source button, and the launcher says so.
 
 ---
@@ -216,13 +224,13 @@ Smart-home control, live calendar/email/car/investment feeds, presence, phone ap
 
 ## Guest Mode
 
-Guest mode keeps only apps, casting, cricket, and news. Settings, Play Store, Lights, memory, and private panels are blocked — by remote and by voice. Unlocking needs the household PIN (PBKDF2-HMAC-SHA256, 120k rounds, 3 wrong tries = 5-minute lock). Guest mode cannot be turned off from the website or by voice.
+Guest mode keeps only apps, casting, cricket, and news. Settings, Play Store, Lights, memory, and private panels are blocked — by remote, by voice, and on the phone control page (memory/settings/theme/apps/mic/text/mouse blocked there in guest mode; navigation, volume, music and next-wallpaper still work). Unlocking needs the household PIN (PBKDF2-HMAC-SHA256, 120k rounds, 3 wrong tries = 5-minute lock). Guest mode and the lockout persist across restart/recreate, guest-on requires a household PIN set first (otherwise it stays off and says set a PIN first — never a trap), and Settings who's-home updates guest mode live. Guest mode cannot be turned off from the website or by voice.
 
 ---
 
 ## Requirements
 
-- Android TV / Google TV device, **Android 5.0+** (minSdk 21) — almost every Android TV version, including old low-end models
+- Android TV / Google TV device, **Android 7.0+** (minSdk 24) — the accurate floor: the code uses API 23/24 APIs (AndroidKeyStore AES-GCM, active-network checks), so older Android versions are not claimed
 - **Any screen size/resolution** — 720p, 1080p and 4K auto-fit, nothing half-cut
 - Non-Android TVs (Samsung Tizen, LG webOS) cannot install APKs, so this launcher cannot run there
 - D-pad remote
@@ -295,7 +303,7 @@ When finished, you can disconnect with `adb disconnect <TV-IP>:5555`. Turn Devel
 
 ### Set as default
 
-Open the launcher → **Home Now → Set as default launcher** → approve the Android dialog once. Android requires that one system tap; no app can force itself default without it. On Xiaomi/Mi TV, also check Settings → Apps → Default apps → Home app if the dialog does not appear.
+Open the launcher → **Home Now → Set as default launcher** (D-pad: Right from the **Next wallpaper** chip, or Down from the top Settings icon; OK clicks it) → choose **MS TV Launcher** in the Android dialog to lock Home/power-on to it, or Cancel / the TV launcher to keep/unlock the TV home. Reversible any time: tap **Default launcher settings** in Home Now/Settings, or TV Settings → Apps → Default apps → Home app, and pick the other launcher. Android requires that one system tap; no app can force itself default without it.
 
 
 ---
@@ -360,7 +368,7 @@ gradle assembleDebug --no-daemon
 # APK: app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Toolchain: Java 17 (Temurin), Gradle 8.4, compileSdk 34, targetSdk 34, minSdk 21. Only dependency: ZXing core 3.5.3 (QR code). Release build: minify + shrinkResources on.
+Toolchain: Java 17 (Temurin), Gradle 8.4, compileSdk 34, targetSdk 34, minSdk 24. Only dependency: ZXing core 3.5.3 (QR code). Release build: minify + shrinkResources on.
 
 ---
 
@@ -396,7 +404,7 @@ TV-Launcher/
 │           │   ├── BootReceiver.java        # Power-on home
 │           │   └── wallpaper/WallpaperCarousel.java
 │           └── res/
-├── docs/                            # README screenshots (latest.jpg = v2.0)
+├── docs/                            # README screenshots (latest.jpg = v2.0 section; home unchanged in v2.1)
 ├── LICENSE                          # MIT (code only)
 └── README.md
 ```
@@ -451,7 +459,7 @@ TV-Launcher/
 Yes. The code is MIT licensed (see [License](#license)). Download the APK from Releases — there is no account, ads, or paid tier in the app.
 
 **Will it work on my TV?**
-Any Android TV / Google TV device on Android 5.0+ with a D-pad remote. Fire TV and other Android boxes may work, but the default-home behaviour varies by brand.
+Any Android TV / Google TV device on Android 7.0+ with a D-pad remote. Fire TV and other Android boxes may work, but the default-home behaviour varies by brand.
 
 **Does it replace my TV's home screen permanently?**
 No. It becomes default only after you approve Android's one system dialog, and you can switch back any time in TV Settings → Apps → Default apps → Home app.
@@ -515,6 +523,41 @@ GitHub: [@MayurSamak](https://github.com/MayurSamak)
 The **code** in this repository is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for the full text. You may use, copy, modify, merge, publish, distribute, sublicense, and sell copies of the code, as long as the copyright and permission notices are kept. The software is provided "as is", without warranty.
 
 **Not covered by MIT:** the bundled wallpaper images and any movie/series/game/brand artwork or logos. Those belong to their respective owners and are included for personal TV use only. If you fork or redistribute this project publicly, replace the wallpapers and brand artwork with your own.
+
+## v2.3 — 2026-12-31 (Today / Live Side Note / Home Now restored on Home)
+
+- **MAYUR catch fixed** — TODAY (left), LIVE SIDE NOTE below it above the big app tiles, and HOME NOW (right) are always shown on Home, exactly the previous home layout. Root cause: with no note set the Live Side Note panel was `GONE`, so on a fresh TV the whole card was missing; uncapped calendar events could also grow TODAY and push the note off screen.
+- **Live Side Note always visible** — no note = honest "No note yet" placeholder (add from phone/PC control); a real note replaces it live; guest mode hides private note text.
+- **Today capped** — one calendar row (first event + "+N more today"), so Today can never push the Live Side Note off Home.
+- Big app tiles, Set-as-default lock/unlock, white/bold top icons and one-full-section behaviour unchanged from v2.2. Fixed in code + javac-compiled; on-TV test is the proof. Screenshot is a preview render of the v2.3 home layout.
+
+## v2.2 — 2026-12-31 (focus/back/more + on-TV catches)
+
+- **More reachable** — More's horizontal scroller no longer traps D-pad focus; all 15 More buttons are reachable Left/Right (collectors recurse into scroll containers, containers never take focus).
+- **Back/Home** — Back in a section returns Home; Back on Home is consumed (launcher never exits). Home button while a section is open returns Home.
+- **Hold-OK safe** — pinned app tiles have no long-press delete; hold-OK wakes Jarvis only. Remove apps in + Add app (tap pinned app again).
+- **Remote/Checks open at top** — QR/PIN stays visible; focus lands on Close/top without scrolling past it.
+- **No focus yank** — weather refresh and theme apply preserve the focused chip/panel/app-tile spot instead of jumping to Home.
+- **Chips/voice do what they say** — Lights warm sets all rooms warm then opens Lights; Next wallpaper chip and voice "next wallpaper" advance the wallpaper; Try it weather preview is now visible inside the card.
+- **Safe opening focus** — Memory/Approvals open on Back home, never on Delete/Cancel request.
+- **Honest Save** — Settings Save rejects an invalid home-server URL or PIN with a named message (nothing silently dropped/erased); brief time is validated as HH:mm.
+- **Set as default launcher reachable + reversible** — Right from Next wallpaper chip / Down from top Settings icon lands on it, OK opens the HOME-role choice: MS TV Launcher = lock, TV launcher/Cancel = unlock/keep. Already-default opens the system Home-app chooser to switch back.
+- **Big home app tiles** — added apps + Add app are big real TV tiles (168×116dp, 72dp real icon, 15sp label).
+- **Top icons white/bold only** — Monitor/Input/Wallpaper/Theme/Settings never take theme colour; focused = bold white disc, dark glyph.
+- **One full section only** — clicked option opens one full section: no inner card/tab, no double panel, no header/dock tab around it; Back/Close returns Home.
+- Fixed in code + javac-compiled against android.jar (UTF-8) + parser/validation checks; on-TV test is the proof. Screenshots are preview renders of the v2.2 layout.
+
+## v2.1 — 2026-12-31 (production audit fixes, no home/layout change)
+
+- **Guest mode fixed** — guest-on and the wrong-PIN lockout now persist across recreate/restart (before, recreating the screen silently left guest mode and restarting cleared the lockout). Guest-on requires a household PIN set first; with no PIN it stays off and says set a PIN first instead of trapping the owner. Settings who's-home now updates guest mode live (nobody home = guest on now, with a PIN).
+- **No IP on Home** — the TV IP / control address was shown in Home Now (guest and normal) despite the docs saying never; removed. It lives only in Settings → Phone Remote (QR + PIN), which guests cannot open. Home layout unchanged, only that text line.
+- **Accurate minSdk** — 21 → 24 (Android 7.0+). The code uses API 23/24 APIs, so the Android 5 claim was wrong.
+- **Phone remote guest gate + honest results** — in guest mode the control page can only use guest screens, music, next wallpaper and navigation/volume/media keys; memory, settings, theme, apps, Jarvis wake/auto, side note, lights, commands, typed text, mouse, number keys and the remote mic are blocked (state stays guest-redacted, disconnect still works). Fixed control.html "Media Wall" (Apps silently went Home) and memory kind "unfinished" (silently saved as fact). The Remote/Checks PIN screen refreshes itself before the PIN expires, so it never shows a dead PIN. Control actions now return their actual success instead of blanket "accepted".
+- **Jarvis** — "lights band karo" / "music band karo" no longer put Jarvis to sleep (the generic "band karo" sleep check ran first). Auto-ask is honoured when turned on from the control website; default stays OFF.
+- **Leaks** — onDestroy now stops the 30-minute weather refresh, shuts down the thumbnail executor and cancels queued thumbnail decodes; wallpaper stop cancels in-flight decode/animations.
+- **Honest sample labels** — hardcoded Music/Cricket/News/Brief/Day/Security (and Car/Energy/Prayer) are always labelled sample, whatever the sample-data toggle says.
+- **Wallpaper Add/Delete** — a picked custom image now actually joins and shows in the carousel (before it was saved and never used); deleting it removes it and releases its permission; deleted built-ins can be restored; the last wallpaper cannot be deleted; guests cannot Add/Delete/Restore.
+- Home screen/layout, focus behaviour (`bringToFront` still unused) and security design unchanged. Fixed in code + javac-compiled against android.jar; on-TV test is the proof.
 
 ## v2.0 — 2026-12-31 (glossy glass sections + all options reachable)
 

@@ -187,6 +187,7 @@
     <div class="row">
       <button class="warn" onclick="post('/api/guest',{on:true})">Guest mode on</button>
       <button onclick="post('/api/guest',{on:false})">Guest mode off</button>
+      <p>In guest mode this page can only use guest screens, music, next wallpaper and navigation/volume keys. Memory, settings, theme, apps and the mic stay blocked until the household PIN unlocks the TV.</p>
     </div>
   </section>
 
@@ -291,7 +292,7 @@ async function refresh(){
     const s=await r.json();
     $('state').innerHTML =
       '<span class="pill">Screen <b>'+esc(s.screen)+'</b></span>'+
-      '<span class="pill">'+esc(s.weather)+' · '+esc(s.place)+(s.sample?' · sample':'')+'</span>'+
+      '<span class="pill">'+esc(s.weather)+' · '+esc(s.place)+'</span>'+
       '<span class="pill">'+(s.guest?'Guest mode':'<b>'+esc(s.greeting)+'</b> home')+'</span>'+
       '<span class="pill">Approvals pending <b>'+s.approvalsPending+'</b></span>'+
       '<span class="pill">Build queue <b>'+s.buildQueue+'</b></span>';
@@ -330,7 +331,7 @@ function saveSettings(){
     leaks:$('chkLeaks').checked,internet:$('chkNet').checked});
 }
 
-function key(k){ fetch('/api/remote',{method:'POST',headers:headers(),body:JSON.stringify({key:k})}).catch(()=>toast('Cannot reach the TV')); if(navigator.vibrate) navigator.vibrate(12); }
+async function key(k){ try{ const r=await fetch('/api/remote',{method:'POST',headers:headers(),body:JSON.stringify({key:k})}); if(!r.ok) toast(r.status===401?'Session ended — enter the new PIN shown on TV':'TV said no (guest mode?)'); }catch(e){ toast('Cannot reach the TV'); } if(navigator.vibrate) navigator.vibrate(12); }
 function openApp(a){ post('/api/app',{app:a}); }
 function sendText(sub){ const t=$('kbd').value; if(t){ post('/api/text',{text:t,submit:sub}); $('kbd').value=''; } }
 $('kbd').addEventListener('keydown',e=>{ if(e.key==='Enter') sendText(true); });

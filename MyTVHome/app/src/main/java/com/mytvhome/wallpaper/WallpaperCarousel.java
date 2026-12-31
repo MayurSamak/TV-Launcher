@@ -19,7 +19,14 @@ public class WallpaperCarousel {
  public boolean shuffle(){return ctx.getSharedPreferences("wallpaper",0).getBoolean("shuffle",true);}
  private void loadList(){try{String dir=prefer8k()?"wallpapers/8k":"wallpapers/4k";String[] a=ctx.getAssets().list(dir);if(a!=null)for(String s:a)if(s.toLowerCase().endsWith(".jpg"))files.add(dir+"/"+s);}catch(Exception ignored){}
   if(files.isEmpty())try{String[] a=ctx.getAssets().list("wallpapers/4k");if(a!=null)for(String s:a)if(s.endsWith(".jpg"))files.add("wallpapers/4k/"+s);}catch(Exception ignored){}
-  Collections.sort(files);java.util.Set<String> hid=ctx.getSharedPreferences("wallpaper",0).getStringSet("hidden",new HashSet<>());files.removeAll(hid);}
+  Collections.sort(files);java.util.Set<String> hid=ctx.getSharedPreferences("wallpaper",0).getStringSet("hidden",new HashSet<>());files.removeAll(hid);
+  // v2.1: the Add-picker image (custom_uri) is a real carousel entry,
+  // shown/decoded like a built-in. Before it was saved and never used.
+  String cu=ctx.getSharedPreferences("wallpaper",0).getString("custom_uri","");
+  if(cu!=null&&cu.startsWith("content://"))files.add("custom:"+cu);
+  // Never trap on an empty carousel (every built-in deleted in an
+  // older build): restore the built-ins instead of a black home.
+  if(files.isEmpty()&&!hid.isEmpty()){ctx.getSharedPreferences("wallpaper",0).edit().remove("hidden").apply();loadList();}}
  private boolean prefer8k(){return ctx.getSharedPreferences("wallpaper",0).getBoolean("prefer_8k",true);}
  public int currentIndex(){if(files.isEmpty())return -1;long slot=System.currentTimeMillis()/intervalMs();if(manualIndex>=0&&manualSlot==slot)return manualIndex;int i=(int)(slot%files.size());if(shuffle())i=(int)((slot*7+3)%files.size());return i;}
  public java.util.List<String> files(){return new ArrayList<>(files);}
@@ -29,11 +36,21 @@ public class WallpaperCarousel {
   if(manualIndex<0)ctx.getSharedPreferences("wallpaper",0).edit().remove("manual_path").remove("manual_slot").apply();
   show(currentIndex(),true);}
  public void start(){running=true;show(currentIndex(),false);schedule();}
- public void stop(){running=false;h.removeCallbacksAndMessages(null);}
+ // v2.1 leak fix: stop() cancels any in-flight decode (generation
+ // bump makes its result recycle itself) and running animations,
+ // not just the schedule callbacks.
+ public void stop(){running=false;generation++;h.removeCallbacksAndMessages(null);
+  try{front.animate().cancel();back.animate().cancel();}catch(Exception ignored){}}
  public void next(){if(files.isEmpty())return;manualSlot=System.currentTimeMillis()/intervalMs();manualIndex=(currentIndex()+1)%files.size();persistManual();show(manualIndex,true);}
  private void schedule(){h.removeCallbacksAndMessages(null);if(!running)return;long now=System.currentTimeMillis();long wait=intervalMs()-(now%intervalMs())+500;h.postDelayed(()->{show(currentIndex(),true);schedule();},wait);}
  private void persistManual(){if(manualIndex<0||manualIndex>=files.size())return;
   ctx.getSharedPreferences("wallpaper",0).edit().putLong("manual_slot",manualSlot).putString("manual_path",files.get(manualIndex)).apply();}
+ // Built-in asset, or the user's picked image via its persisted
+ // content URI (read permission taken when it was picked).
+ private InputStream openWallpaper(String path)throws Exception{
+  if(path.startsWith("custom:"))return ctx.getContentResolver()
+   .openInputStream(android.net.Uri.parse(path.substring(7)));
+  return ctx.getAssets().open(path);}
  private String shownPath;
  private Bitmap shownBitmap;
  private int generation;
@@ -65,12 +82,12 @@ public class WallpaperCarousel {
    int targetW=Math.min(size.x,capW);
    int targetH=Math.max(1,(int)Math.round((double)targetW*size.y/size.x));
    BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;bounds.inScaled=false;
-   try(InputStream in=ctx.getAssets().open(path)){BitmapFactory.decodeStream(in,null,bounds);}
+   try(InputStream in=openWallpaper(path)){if(in==null)return;BitmapFactory.decodeStream(in,null,bounds);}
    if(bounds.outWidth<=0||bounds.outHeight<=0)return;
    int sample=1;while(bounds.outWidth/(sample*2)>=targetW&&bounds.outHeight/(sample*2)>=targetH)sample*=2;
    BitmapFactory.Options o=new BitmapFactory.Options();o.inSampleSize=sample;o.inScaled=false;
    o.inPreferredConfig=memMb>=192?Bitmap.Config.ARGB_8888:Bitmap.Config.RGB_565;
-   Bitmap decoded;try(InputStream in=ctx.getAssets().open(path)){decoded=BitmapFactory.decodeStream(in,null,o);}
+   Bitmap decoded;try(InputStream in=openWallpaper(path)){if(in==null)return;decoded=BitmapFactory.decodeStream(in,null,o);}
    if(decoded==null)return;
    // Exact centre-crop to screen aspect, then scale to exact
    // screen pixels: fills every edge, no stretch, no bars,

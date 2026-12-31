@@ -230,6 +230,8 @@ public final class VoiceCommandParser {
         if (t.contains("light") || t.contains("lights")) {
             if (t.contains("off") || t.contains("band") || t.contains("buja"))
                 return cmd(Type.LIGHTS, "off", "", "", raw);
+            if (t.contains("warm"))
+                return cmd(Type.LIGHTS, "warm", "", "", raw);
             if (t.contains("dim"))
                 return cmd(Type.LIGHTS, "dim", "", "", raw);
             if (t.contains("on") || t.contains("chalu") || t.contains("jala"))

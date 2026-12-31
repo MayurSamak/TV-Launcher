@@ -29,9 +29,11 @@ public class AssistantStore {
     }
 
     // ---- language: auto | en | hi | hinglish --------------------------
-    /** Auto-ask "What can I do?" when the launcher opens (default on,
-     *  website Jarvis control can turn it off). */
-    public boolean autoAssistant() { return p.getBoolean("auto_assistant", true); }
+    /** Auto-ask "What can I do?" when the launcher opens. Default OFF
+     *  (Jarvis off on open, MAYUR 2026-12-23); when the control
+     *  website turns it ON it is honoured on the next launcher open
+     *  (v2.1 — before, the setting was stored but never acted on). */
+    public boolean autoAssistant() { return p.getBoolean("auto_assistant", false); }
     public void setAutoAssistant(boolean on) {
         p.edit().putBoolean("auto_assistant", on).apply();
     }
@@ -108,7 +110,19 @@ public class AssistantStore {
     public String briefTime() { return p.getString("brief_time", "07:30"); }
     public String lastBriefDay() { return p.getString("brief_day", ""); }
     public void saveBrief(boolean on, String time) {
-        p.edit().putBoolean("brief_on", on).putString("brief_time", time.trim()).apply();
+        // v2.2: never store an invalid brief time (it would never
+        // match the HH:mm clock check) — keep the previous time.
+        String t = time == null ? "" : time.trim();
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("^(\\d{1,2}):([0-5]\\d)$").matcher(t);
+        if (m.matches() && Integer.parseInt(m.group(1)) <= 23) {
+            String norm = String.format(java.util.Locale.ENGLISH,
+                    "%02d:%s", Integer.parseInt(m.group(1)), m.group(2));
+            p.edit().putBoolean("brief_on", on)
+                    .putString("brief_time", norm).apply();
+        } else {
+            p.edit().putBoolean("brief_on", on).apply();
+        }
     }
     public void markBriefShown(String day) {
         p.edit().putString("brief_day", day).apply();

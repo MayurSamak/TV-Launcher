@@ -148,6 +148,20 @@ public class HomeStore {
 
     public boolean hasPin() { return p.contains("pinhash"); }
 
+    // v2.1: guest mode + PIN lockout persist across recreate/restart.
+    // In-memory only before: recreating the activity silently left
+    // guest mode, and restarting cleared the wrong-PIN lockout.
+    public boolean guestOn() { return p.getBoolean("guest_on", false); }
+    public void setGuestOn(boolean on) {
+        p.edit().putBoolean("guest_on", on).apply();
+    }
+    public int pinTries() { return p.getInt("pin_tries", 0); }
+    public long pinLockUntil() { return p.getLong("pin_lock_until", 0); }
+    public void savePinLock(int tries, long lockUntil) {
+        p.edit().putInt("pin_tries", tries)
+                .putLong("pin_lock_until", lockUntil).apply();
+    }
+
     public void setPin(String pin) {
         if (pin == null || pin.length() < 4 || pin.length() > 12) return;
         byte[] salt = new byte[16];
